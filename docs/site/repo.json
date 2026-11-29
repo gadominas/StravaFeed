@@ -21,6 +21,8 @@
     "comics"
   ],
   "install": {
+    "repo": "gadominas/StravaFeed",
+    "branch": "main",
     "kept": "Your settings are kept.",
     "firstRun": "Open it and log in to Strava once."
   }

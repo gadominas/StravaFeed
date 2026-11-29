@@ -21,37 +21,27 @@ Log in to Strava. Open today's page. Cheer your friends.
 </div>
 <!-- header:end -->
 
+> [!NOTE]
+> Screenshots are rendered from the app's real interface with invented sample data. The athletes, activities, comments, weather and story are invented, the avatars are drawn initials, and the photos and route maps are drawn illustrations. The comic pages are the app's own output for that story. The video is recorded from the real script in the Scriptable emulator, not on a phone, with the same invented data and the AI's answers scripted, so every recording is the same.
+
+> [!IMPORTANT]
+> **Unofficial.** Not affiliated with Strava, Inc. Automated access may not be permitted by Strava's terms, so use it with your own account and at your own risk. See [Disclaimer](#disclaimer).
+
+## See it in action
+
+<p align="center">
+  <a href="docs/media/intro.mp4"><img src="docs/media/intro-card.webp" width="31%" alt="Strava Daily Digest in action: the day's digest, kudos to everyone in two taps, AI comment ideas for one run, then the day's story"></a>
+</p>
+<p align="center"><a href="docs/media/intro.mp4"><b>▶ Watch the full intro</b></a> (0:36)</p>
+<p align="center">Or take the tour, with a feed you can cheer yourself, on the <a href="https://gadominas.github.io/StravaFeed/"><b>Strava Daily Digest site</b></a>.</p>
+
+## Screenshots
+
 <p align="center">
   <img src="docs/screenshots/01-daily-digest.png" width="31%" alt="The digest for today: a header with the day switcher and a kudos-to-all button, your own activities on top, then the first athlete waiting for kudos with stats, heart rate, weather, PRs and photos">
   <img src="docs/screenshots/02-ai-comment-ideas.png" width="31%" alt="The comment sheet for a friend's sunrise run, Post in its header, three ideas by Claude with the emojis it spotted, and the tone, language and new-ideas row below">
   <img src="docs/screenshots/03-story-comic.png" width="31%" alt="The day's story as comic pages: a sun-burst cover titled The Great Thursday Relay with everyone starring, then a page with a caption box, a sunrise photo and a BAM! burst">
 </p>
-
-> [!NOTE]
-> Screenshots are rendered from the app's real interface with invented sample data. The athletes, activities, comments, weather and story are invented, the avatars are drawn initials, and the photos and route maps are drawn illustrations. The comic pages are the app's own output for that story.
-
-> [!IMPORTANT]
-> **Unofficial.** Not affiliated with Strava, Inc. Automated access may not be permitted by Strava's terms, so use it with your own account and at your own risk. See [Disclaimer](#disclaimer).
-
-## Highlights
-
-- **One page per day.** Each person you follow appears once, with all of that day's activities underneath and the numbers that matter at the top: distance, pace or speed, time, elevation, heart rate, weather, PRs, achievements and photos.
-- **AI comment ideas.** 💬 opens a composer with one **✨ Suggest comments** button. Ideas are built from everything the activity page knows: stats and telemetry (elapsed time, climbing, cadence, power, calories, race or not), the weather, the description and the comments already on it, plus up to three photos. While they are written, what was spotted rises up the screen as emojis (🐕 🌧️ 🌅). Then a tone (✨ My style, Funny, Energetic, Serious, Funky) or language (Auto, EN, LT) reshapes them in one tap.
-- **Posting assistant for your own activities.** Tap one of **Your activities** › **✨ Title & description** for title and description ideas written as you, from everything the activity page knows (stats, splits, weather, photos and Strava's own insights such as Athlete Intelligence), then **Save to Strava**. **📸 Photo with your stats** takes up to 4 photos from Photos, the camera or the activity (they become one poster) and either **🎨 redesigns it with AI** (OpenAI's image model repaints the whole photo into a poster of the activity with every number worth showing) or adds **📊 clean stats** on top, the way your instructions in **Settings › Posting assistant** and your wishes for this photo say. Nothing is drawn until you tap the big button; the original and the result then show side by side (tap one for full screen, tap again to compare), and you can ask for changes, then save or share it.
-- **The day's story, as a comic.** Tap **📖** before **Today** and the AI writes one funny story starring everyone in the day's digest, those waiting for your kudos and those who already have it. It looks at up to three photos per person and weaves them in. Tap **💥 Comic** › **✨ Drawn by AI**, say how the comic should go first (tap an idea or write your own; your wishes drive the plot and every page, and are kept for next time), then **Draw the comic**: the pages are drawn in full by OpenAI's GPT Image model, planned from the story, your wishes and your story instructions: panels, cartoon friends based on their profile pictures, the day's photos redrawn as scenes, speech bubbles and lettering (needs an OpenAI key; about a minute per page). While it works, a full-screen comic factory shows the cast, the locations, the script and the storyboard, and each page flips over as it is drawn. Or pick a quick template look (**💥 Pop**, **😎 Cool** or **📜 Old paper**) and it becomes comic pages (1080×1350 each): a cover with the title and the cast, panels with caption boxes, photos and sound effects, and THE END with a QR code back to this page. When the pages are ready, the share sheet opens by itself, to save them all to Photos in one go or share them anywhere; **📤 Share comic** opens it again.
-- **The story your way.** It is written in the language set in Settings; tap **Auto**, **EN** or **LT** at the top of the story to rewrite it in another. Its tone, length and style follow your own instructions in **Settings › The day's story**, with one-tap lines (⚡ More energetic, 🎯 More specific, 😂 Funnier, 💬 More dialogue, ✂️ Shorter, 📖 Longer, 🫶 Gentler); the same buttons under a story rewrite just that one.
-- **Kudos to everyone, in two taps.** **👍 All** sits in the pinned header. Tap it, then **Send?**, and each person in the day's digest gets one kudos, with a small celebration as Strava confirms each one.
-- **Waiting for kudos first, early risers on top.** Each day is split into people still waiting for your kudos and people you've already cheered, each with a count. In both, early risers come first (earliest first), then people who posted photos, then everyone else, newest first.
-- **One kudos per person.** When someone logs several activities, only their main one gets the kudos, so you never spam a friend's notifications. You can still give kudos to any activity on its own.
-- **Comments that sound like you.** Write your instructions once in Settings, and let **Learn my style** study your own past comments. Your learned style and your latest posted comments go into every idea: ✨ My style writes the way you do, and the other tones keep your habits. It opens friends' activities one by one until it has the number you set, up to 50, so it can take a few minutes. It runs in a window you can hide (a small ✍️ pill brings it back) while the words and emojis it finds float up; keep the app open until it is done.
-- **Weather and country.** Each activity shows the weather it was done in (Strava's own, or from Open-Meteo for the hour it started) and the Tiny layout adds the country with its flag and a 💬 to comment straight from the line.
-- **Early-riser badges.** The 🦉 4 AM, 🌙 5 AM and 🌅 6 AM clubs get a 4 AM, 5 AM or 6 AM tag on their profile photo and a badge on the activity, and the day's summary counts the early risers.
-- **Photos and details in place.** Full-screen photos with swipe and zoom, and a details sheet with the route map (drawn from Strava's route line when there's no map picture), every stat, PRs, the weather, the description and photos.
-- **Your activities on top.** Your latest activities sit above everyone else's, side by side (three across; swipe for more), and never in the feed itself. Tap one to see who gave kudos, read the comments and like them.
-- **Kudos widget, launch screen, settings, updates.** A Home Screen and Lock Screen widget shows who is still waiting for your kudos; the digest opens on its logo; colours, layout and text size are in Settings; new versions are offered in the app.
-
-## Screenshots
-
 <p align="center">
   <img src="docs/screenshots/04-kudos-to-everyone.png" width="31%" alt="Kudos to everyone: six athletes' avatars in a circle around a big thumbs-up, each with a green check, and the title Kudos sent to 6">
   <img src="docs/screenshots/05-photo-scan.png" width="31%" alt="Comment ideas being written: the sun holds the photo being read, emojis for what was found rise up the screen and collect under the progress bar">
@@ -77,6 +67,23 @@ Log in to Strava. Open today's page. Cheer your friends.
   <img src="docs/screenshots/17-clean-stats.png" width="31%" alt="Stats on a photo: Clean stats chosen, the original lake photo beside the same photo with distance, pace and time, and a box for your wishes">
   <img src="docs/screenshots/18-comic-wishes.png" width="31%" alt="Drawn by AI asks how the comic should go: Detective noir: who stole the kudos? typed in, more ideas to tap, and Draw the comic">
 </p>
+
+## Highlights
+
+- **One page per day.** Each person you follow appears once, with all of that day's activities underneath and the numbers that matter at the top: distance, pace or speed, time, elevation, heart rate, weather, PRs, achievements and photos.
+- **AI comment ideas.** 💬 opens a composer with one **✨ Suggest comments** button. Ideas are built from everything the activity page knows: stats and telemetry (elapsed time, climbing, cadence, power, calories, race or not), the weather, the description and the comments already on it, plus up to three photos. While they are written, what was spotted rises up the screen as emojis (🐕 🌧️ 🌅). Then a tone (✨ My style, Funny, Energetic, Serious, Funky) or language (Auto, EN, LT) reshapes them in one tap.
+- **Posting assistant for your own activities.** Tap one of **Your activities** › **✨ Title & description** for title and description ideas written as you, from everything the activity page knows (stats, splits, weather, photos and Strava's own insights such as Athlete Intelligence), then **Save to Strava**. **📸 Photo with your stats** takes up to 4 photos from Photos, the camera or the activity (they become one poster) and either **🎨 redesigns it with AI** (OpenAI's image model repaints the whole photo into a poster of the activity with every number worth showing) or adds **📊 clean stats** on top, the way your instructions in **Settings › Posting assistant** and your wishes for this photo say. Nothing is drawn until you tap the big button; the original and the result then show side by side (tap one for full screen, tap again to compare), and you can ask for changes, then save or share it.
+- **The day's story, as a comic.** Tap **📖** before **Today** and the AI writes one funny story starring everyone in the day's digest, those waiting for your kudos and those who already have it. It looks at up to three photos per person and weaves them in. Tap **💥 Comic** › **✨ Drawn by AI**, say how the comic should go first (tap an idea or write your own; your wishes drive the plot and every page, and are kept for next time), then **Draw the comic**: the pages are drawn in full by OpenAI's GPT Image model, planned from the story, your wishes and your story instructions: panels, cartoon friends based on their profile pictures, the day's photos redrawn as scenes, speech bubbles and lettering (needs an OpenAI key; about a minute per page). While it works, a full-screen comic factory shows the cast, the locations, the script and the storyboard, and each page flips over as it is drawn. Or pick a quick template look (**💥 Pop**, **😎 Cool** or **📜 Old paper**) and it becomes comic pages (1080×1350 each): a cover with the title and the cast, panels with caption boxes, photos and sound effects, and THE END with a QR code back to this page. When the pages are ready, the share sheet opens by itself, to save them all to Photos in one go or share them anywhere; **📤 Share comic** opens it again.
+- **The story your way.** It is written in the language set in Settings; tap **Auto**, **EN** or **LT** at the top of the story to rewrite it in another. Its tone, length and style follow your own instructions in **Settings › The day's story**, with one-tap lines (⚡ More energetic, 🎯 More specific, 😂 Funnier, 💬 More dialogue, ✂️ Shorter, 📖 Longer, 🫶 Gentler); the same buttons under a story rewrite just that one.
+- **Kudos to everyone, in two taps.** **👍 All** sits in the pinned header. Tap it, then **Send?**, and each person in the day's digest gets one kudos, with a small celebration as Strava confirms each one.
+- **Waiting for kudos first, early risers on top.** Each day is split into people still waiting for your kudos and people you've already cheered, each with a count. In both, early risers come first (earliest first), then people who posted photos, then everyone else, newest first.
+- **One kudos per person.** When someone logs several activities, only their main one gets the kudos, so you never spam a friend's notifications. You can still give kudos to any activity on its own.
+- **Comments that sound like you.** Write your instructions once in Settings, and let **Learn my style** study your own past comments. Your learned style and your latest posted comments go into every idea: ✨ My style writes the way you do, and the other tones keep your habits. It opens friends' activities one by one until it has the number you set, up to 50, so it can take a few minutes. It runs in a window you can hide (a small ✍️ pill brings it back) while the words and emojis it finds float up; keep the app open until it is done.
+- **Weather and country.** Each activity shows the weather it was done in (Strava's own, or from Open-Meteo for the hour it started) and the Tiny layout adds the country with its flag and a 💬 to comment straight from the line.
+- **Early-riser badges.** The 🦉 4 AM, 🌙 5 AM and 🌅 6 AM clubs get a 4 AM, 5 AM or 6 AM tag on their profile photo and a badge on the activity, and the day's summary counts the early risers.
+- **Photos and details in place.** Full-screen photos with swipe and zoom, and a details sheet with the route map (drawn from Strava's route line when there's no map picture), every stat, PRs, the weather, the description and photos.
+- **Your activities on top.** Your latest activities sit above everyone else's, side by side (three across; swipe for more), and never in the feed itself. Tap one to see who gave kudos, read the comments and like them.
+- **Kudos widget, launch screen, settings, updates.** A Home Screen and Lock Screen widget shows who is still waiting for your kudos; the digest opens on its logo; colours, layout and text size are in Settings; new versions are offered in the app.
 
 ## Install
 

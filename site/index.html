@@ -1,0 +1,531 @@
+<!doctype html>
+<!--
+  Strava Daily Digest's product site (app-blueprints repo-site/PRODUCT-SITE.md, from templates/site/index.html).
+  Check it with: node repo-site/tools/check-site.js <repo> --render
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Strava Daily Digest: everyone you follow on Strava, caught up in a minute</title>
+<meta name="description" content="Strava Daily Digest shows everyone you follow once a day, with kudos in two taps and AI comment ideas. Free for iPhone and iPad, in Scriptable.">
+<meta property="og:title" content="Strava Daily Digest: Catch up. Cheer. Move on.">
+<meta property="og:description" content="Your Strava feed as one page a day: everyone once, kudos in two taps, comment ideas and the day as a story.">
+<meta property="og:image" content="https://gadominas.github.io/StravaFeed/assets/og.png">
+<meta property="og:url" content="https://gadominas.github.io/StravaFeed/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#F9F5F3">
+<link rel="icon" href="assets/icon-1024.png">
+<link rel="apple-touch-icon" href="assets/icon-1024.png">
+<link rel="preload" href="assets/fonts/big-shoulders.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+/* ── PER APP: fonts and tokens (PRODUCT-SITE.md › 3) ── two families, self-hosted in assets/fonts with their licences */
+@font-face{font-family:"Big Shoulders Display";src:url(assets/fonts/big-shoulders.woff2) format("woff2");font-weight:200 800;font-display:swap}
+@font-face{font-family:"Work Sans";src:url(assets/fonts/work-sans-400.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"Work Sans";src:url(assets/fonts/work-sans-500.woff2) format("woff2");font-weight:500;font-display:swap}
+@font-face{font-family:"Work Sans";src:url(assets/fonts/work-sans-600.woff2) format("woff2");font-weight:600;font-display:swap}
+@font-face{font-family:"Work Sans";src:url(assets/fonts/work-sans-700.woff2) format("woff2");font-weight:700;font-display:swap}
+:root{
+  /* the app's own palette, from its icon, launch screen and widget accent; never a stock look */
+  --page:#F9F5F3; --paper:#FFFFFF; --ground:#15181D; --ground-2:#1E232B;     /* ground: the dark bands (video, screens, footer) */
+  --ink:#15181D; --ink-2:#3B4250; --mute:#5E6673; --rule:#D5DAE0;
+  --accent:#FB7185; --accent-hover:#FDA4AF; --accent-ink:#15181D;   /* the install button; accent-ink is its text (4.5:1 or more) */
+  --accent-deep:#BE123C;                                                  /* the accent as text on --page (4.5:1 or more) */
+  --focus:#2E5BDA;
+  --mark:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 30' preserveAspectRatio='none'%3E%3Cpath d='M3 22 C40 4 70 28 110 14 S180 4 220 18 S262 24 276 14' fill='none' stroke='%23FB7185' stroke-width='5' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3Ccircle cx='289' cy='12' r='8' fill='%232DD4BF'/%3E%3C/svg%3E");
+  --display:"Big Shoulders Display", ui-sans-serif, system-ui, sans-serif; --body:"Work Sans", ui-sans-serif, system-ui, sans-serif;
+  --wrap:1160px; --gut:clamp(20px, 5vw, 56px);
+}
+/* ── shared: the same in every product site ── */
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--page);color:var(--ink);font:400 17px/1.6 var(--body);-webkit-font-smoothing:antialiased}
+img,video{display:block;max-width:100%}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px;border-radius:6px}
+.wrap{max-width:var(--wrap);margin:0 auto;padding:0 var(--gut)}
+h1,h2,h3{font-family:var(--display);margin:0;letter-spacing:-.02em}
+h2{font-size:clamp(34px,4.4vw,56px);line-height:1.02;font-weight:800}
+p{margin:0}
+.lead{font-size:clamp(18px,1.6vw,21px);line-height:1.5;color:var(--ink-2);max-width:34em}
+.skip{position:absolute;left:-999px}.skip:focus{left:12px;top:12px;z-index:9;background:var(--paper);padding:8px 12px}
+/* buttons */
+.btn{display:inline-flex;align-items:center;gap:10px;font:600 17px/1 var(--body);text-decoration:none;border-radius:14px;padding:15px 22px;border:0;cursor:pointer}
+.btn-main{background:var(--accent);color:var(--accent-ink)}
+.btn-main:hover{background:var(--accent-hover)}
+.btn-line{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--ink)}
+.btn-line:hover{background:rgba(21,24,29,.06)}
+.btn svg{width:18px;height:18px}
+
+/* top bar */
+.bar{position:sticky;top:0;z-index:20;background:rgba(237,239,241,.86);backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px);border-bottom:1px solid transparent;transition:border-color .2s}
+.bar.scrolled{border-bottom-color:var(--rule)}
+.bar .wrap{display:flex;align-items:center;justify-content:space-between;height:64px}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;font:800 21px/1 var(--display);letter-spacing:-.02em}
+.brand img{width:34px;height:34px;border-radius:9px}
+.brand b{color:var(--accent-deep)}
+.bar nav{display:flex;align-items:center;gap:26px;font-weight:500;font-size:15.5px}
+.bar nav a{text-decoration:none;color:var(--ink-2)}
+.bar nav a:hover{color:var(--ink)}
+.bar .btn{padding:10px 16px;font-size:15px;border-radius:11px}
+@media (max-width:760px){.bar nav a:not(.btn){display:none}}
+
+/* hero */
+.hero{padding:clamp(40px,7vw,96px) 0 clamp(56px,8vw,110px)}
+.hero .wrap{display:grid;grid-template-columns:1.05fr .95fr;gap:clamp(32px,5vw,72px);align-items:center}
+.hero h1{font-size:clamp(58px,8.6vw,118px);line-height:.92;font-weight:800;letter-spacing:-.035em}
+.hero h1 span{display:block}
+.hero h1 .mark{position:relative;width:max-content}
+.hero h1 .mark{margin-bottom:.12em}
+.hero h1 .mark::after{content:"";position:absolute;left:.04em;right:.08em;bottom:-.13em;height:.085em;border-radius:99px;background:var(--mark)}
+.hero .lead{margin:30px 0 34px}
+.cta{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.facts{margin-top:22px;font-size:15px;color:var(--mute);max-width:36em}
+@media (max-width:920px){.hero .wrap{grid-template-columns:1fr}}
+
+/* video */
+.film{background:var(--ground);color:#F6F7F9;padding:clamp(64px,9vw,120px) 0}
+.film .wrap{display:grid;grid-template-columns:auto 1fr;gap:clamp(36px,6vw,88px);align-items:center}
+.film h2{color:#fff}
+.film .lead{color:#C9CED6;margin:18px 0 28px}
+.phone{width:min(330px,78vw);border-radius:44px;padding:11px;background:#2A303A;box-shadow:0 0 0 1px #3A414D,0 40px 80px -30px rgba(0,0,0,.7)}
+.phone video,.phone img{border-radius:34px;width:100%;aspect-ratio:390/844;object-fit:cover;object-position:top;background:#0E1116}
+.chapters{list-style:none;margin:0;padding:0;border-top:1px solid #2F3540;max-width:520px}
+.chapters li{border-bottom:1px solid #2F3540}
+.chapters button{width:100%;display:grid;grid-template-columns:54px 1fr;gap:12px;align-items:baseline;text-align:left;background:none;border:0;color:#AEB5BF;font:500 17px/1.4 var(--body);padding:13px 0;cursor:pointer}
+.chapters button time{font-variant-numeric:tabular-nums;color:#7D8592;font-size:15px}
+.chapters button:hover{color:#fff}
+.chapters button.on{color:#fff}
+.chapters button.on time{color:var(--accent)}
+.film .note{color:#7D8592;font-size:14px;margin-top:18px;max-width:520px}
+@media (max-width:820px){.film .wrap{grid-template-columns:1fr;justify-items:center}.film .film-copy{width:100%}}
+
+/* story */
+.story{padding:clamp(72px,10vw,140px) 0 clamp(40px,6vw,80px)}
+.story-head{max-width:720px;margin-bottom:clamp(36px,5vw,64px)}
+.story-head .lead{margin-top:18px}
+.story-grid{display:grid;grid-template-columns:1fr 1fr;gap:clamp(32px,6vw,96px)}
+.stage{position:sticky;top:96px;height:calc(100vh - 130px);max-height:760px;display:flex;align-items:center;justify-content:center}
+.stage .phone{background:#20252D;width:min(340px,100%)}
+.stage .screens{position:relative;border-radius:34px;overflow:hidden;aspect-ratio:390/844}
+.stage .screens img{position:absolute;inset:0;width:100%;height:100%;border-radius:0;opacity:0;transition:opacity .45s ease}
+.stage .screens img.on{opacity:1}
+.steps{list-style:none;margin:0;padding:0}
+.step{min-height:68vh;display:flex;flex-direction:column;justify-content:center;padding:24px 0;opacity:.38;transition:opacity .35s}
+.step.on{opacity:1}
+.step time{font:600 15px var(--body);color:var(--accent-deep)}
+.step h3{font-size:clamp(28px,3vw,38px);line-height:1.08;margin:6px 0 12px;font-weight:700}
+.step p{color:var(--ink-2);max-width:30em;font-size:18px}
+.step .inline-shot{display:none}
+@media (max-width:860px){
+  .story-grid{grid-template-columns:1fr}.stage{display:none}
+  .step{min-height:0;opacity:1;padding:22px 0 34px}
+  .step .inline-shot{display:block;height:auto;aspect-ratio:390/844;width:min(300px,82vw);margin:18px 0 0;border-radius:30px;box-shadow:0 0 0 9px #20252D,0 24px 50px -24px rgba(0,0,0,.5)}
+}
+
+/* screens strip */
+.strip{padding:clamp(56px,8vw,100px) 0 clamp(64px,9vw,110px);background:var(--ground-2);color:#F6F7F9;overflow:hidden}
+.strip-head{display:flex;justify-content:space-between;align-items:end;gap:20px;margin-bottom:30px}
+.strip h2{color:#fff}
+.strip-nav{display:flex;gap:8px}
+.strip-nav button{width:46px;height:46px;border-radius:50%;border:1.5px solid #3A414D;background:none;color:#fff;cursor:pointer;display:grid;place-items:center}
+.strip-nav button:hover{background:#2A303A}
+.strip-nav svg{width:20px;height:20px}
+.rail{display:flex;gap:18px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px max(var(--gut), calc((100vw - var(--wrap)) / 2 + var(--gut))) 18px;scrollbar-width:none}
+.rail::-webkit-scrollbar{display:none}
+.rail img{flex:none;width:clamp(230px,24vw,300px);height:auto;aspect-ratio:360/840;scroll-snap-align:start;border-radius:22px}
+.rail img.wide{width:clamp(320px,34vw,420px);aspect-ratio:360/331;align-self:center}
+
+/* install */
+.install{padding:clamp(72px,10vw,130px) 0}
+.install-grid>*,.how>li>div{min-width:0}
+.install-grid{display:grid;grid-template-columns:1.2fr .8fr;gap:clamp(32px,6vw,80px);margin-top:42px;align-items:start}
+.how{list-style:none;margin:0;padding:0;counter-reset:s}
+.how>li{counter-increment:s;display:grid;grid-template-columns:52px 1fr;gap:14px;padding:22px 0;border-top:1.5px solid var(--rule)}
+.how>li::before{content:counter(s);font:800 30px/1 var(--display);color:var(--accent-deep)}
+.how h3{font-size:23px;line-height:1.2;margin-bottom:6px}
+.how p{color:var(--ink-2)}
+.code{position:relative;margin-top:12px;background:var(--ground);color:#E6E9EE;border-radius:16px;padding:50px 18px 16px;font:14px/1.6 ui-monospace,"SF Mono",Menlo,monospace;overflow-x:auto;white-space:pre}
+.copy{position:absolute;top:10px;right:10px;font:600 13.5px var(--body);border:0;border-radius:9px;padding:7px 12px;background:#2E3540;color:#fff;cursor:pointer}
+.copy:hover{background:#3A4250}
+.copy.ok{background:var(--accent);color:var(--accent-ink)}
+.aside{background:var(--paper);border-radius:26px;padding:26px}
+.aside h3{font-size:22px;margin-bottom:8px}
+.aside p{color:var(--ink-2);font-size:16px}
+.qr{width:150px;height:150px;margin:18px 0 6px;padding:8px;background:#fff;border-radius:14px;box-shadow:inset 0 0 0 1.5px var(--rule)}
+.aside .small{font-size:14px;color:var(--mute)}
+details.server{margin-top:34px;border-top:1.5px solid var(--rule);padding-top:22px}
+details.server summary{cursor:pointer;font:700 23px/1.2 var(--display);list-style:none;display:flex;justify-content:space-between;gap:12px}
+details.server summary::-webkit-details-marker{display:none}
+details.server summary::after{content:"+";font-weight:500;color:var(--mute)}
+details.server[open] summary::after{content:"–"}
+details.server .lead{margin-top:10px;font-size:17px}
+@media (max-width:900px){.install-grid{grid-template-columns:1fr}.desk-only{display:none}.aside{padding:20px 22px}.aside .small{font-size:15px;color:var(--ink-2)}}
+
+/* trust */
+.trust{padding:0 0 clamp(72px,10vw,120px)}
+.trust ul{list-style:none;margin:36px 0 0;padding:0;display:grid;grid-template-columns:repeat(2,1fr);gap:0 clamp(28px,5vw,64px)}
+.trust li{padding:20px 0;border-top:1.5px solid var(--rule)}
+.trust li b{display:block;font:700 20px/1.25 var(--display);margin-bottom:4px}
+.trust li span{color:var(--ink-2)}
+@media (max-width:760px){.trust ul{grid-template-columns:1fr}}
+
+footer{background:var(--ground);color:#AEB5BF;padding:48px 0 calc(48px + env(safe-area-inset-bottom));font-size:15px}
+footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:24px;align-items:center}
+footer a{color:#E6E9EE;text-decoration:none}
+footer a:hover{text-decoration:underline}
+footer .links{display:flex;flex-wrap:wrap;gap:22px}
+.sisters{display:flex;gap:8px;align-items:center}
+.sisters img{width:30px;height:30px;border-radius:8px}
+
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  .ci,.dot{animation:none}
+  .step,.stage .screens img,.pill{transition:none}
+}
+
+/* explain (optional): the app's one idea a visitor must get, as a definition list */
+.legend{padding:clamp(40px,6vw,80px) 0}
+.legend .wrap{display:grid;grid-template-columns:.9fr 1.1fr;gap:clamp(32px,6vw,80px);align-items:start}
+.legend dl{margin:0;display:grid;gap:22px}
+.legend dt{display:flex;align-items:center;gap:12px;font:700 22px/1.2 var(--display)}
+.legend dt i{font-style:normal;font:600 14px var(--body);border-radius:99px;padding:4px 12px}
+.legend dd{margin:6px 0 0;color:var(--ink-2);max-width:32em}
+@media (max-width:860px){.legend .wrap{grid-template-columns:1fr}}
+
+/* ── PER APP: the demo's own styles (GrillIt: .grill, .q, .rec, .acts …) and the explain section's chips ── */
+.bar{background:rgba(249,245,243,.86)}
+.hero h1{font-weight:800;letter-spacing:-.01em;text-transform:uppercase;line-height:.88;font-size:clamp(64px,10vw,136px)}
+h2{font-weight:800;letter-spacing:0;text-transform:uppercase;font-size:clamp(40px,5.2vw,66px);line-height:.95}
+.step h3{font-weight:800;text-transform:uppercase;letter-spacing:.005em}
+.how h3,.trust li b,.aside h3{font-weight:700;letter-spacing:.01em}
+.hero h1 .mark::after{height:.16em;bottom:-.17em;border-radius:0;background:var(--mark) no-repeat left center/100% 100%}
+.hero h1 .mark{margin-bottom:.2em}
+.sd{background:var(--paper);border-radius:28px;padding:22px 22px 16px;box-shadow:0 1px 0 var(--rule),0 30px 60px -28px rgba(60,20,30,.28)}
+.sd-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.sd-top small{display:block;color:var(--accent-deep);font-weight:600;font-size:13.5px}
+.sd-top h3{font:800 26px/1.05 var(--display);text-transform:uppercase;margin-top:4px}
+.replay{flex:none;border:0;background:none;color:var(--mute);font:500 14px var(--body);cursor:pointer;padding:6px 0}
+.replay:hover{color:var(--ink)}
+.sd-steps{list-style:none;display:flex;gap:6px;margin:14px 0;padding:0;font-size:13px}
+.sd-steps li{flex:1;text-align:center;padding:5px 0;border-radius:99px;border:1.5px solid var(--rule);color:var(--mute);transition:background .3s,color .3s}
+.sd[data-p="0"] li[data-i="0"],.sd[data-p="1"] li[data-i="1"],.sd[data-p="2"] li[data-i="1"],.sd[data-p="3"] li[data-i="2"]{background:#0E1116;border-color:#0E1116;color:#fff}
+.sd-stage{position:relative;height:292px;border:1.5px solid var(--rule);border-radius:20px;overflow:hidden}
+.sd-feed,.sd-ideas,.sd-story{position:absolute;inset:0;padding:14px;transition:opacity .35s,transform .35s}
+.sd-ideas,.sd-story{opacity:0;transform:translateY(10px);pointer-events:none}
+.sd[data-p="2"] .sd-feed,.sd[data-p="3"] .sd-feed{opacity:0;pointer-events:none}
+.sd[data-p="2"] .sd-ideas,.sd[data-p="3"] .sd-story{opacity:1;transform:none}
+.wait{font-size:13.5px;color:var(--ink-2);margin-bottom:6px}.wait b{background:var(--accent);color:#15181D;border-radius:99px;padding:0 7px;font-size:12.5px}
+.ath{display:grid;grid-template-columns:36px 1fr auto;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--rule)}
+.av,.cast span{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:#fff;font:700 13px var(--body)}
+.ath b{display:block;font-size:15px}.ath i{font-style:normal;font-size:13px;color:var(--mute)}
+.kd{font-size:13px;font-weight:700;color:#fff;background:#F97316;border-radius:10px;padding:6px 9px;transition:background .3s,color .3s}
+.sd[data-p="1"] .kd{background:#F1F5F9;color:var(--mute)}
+.kd em{font-style:normal}
+.sd[data-p="1"] .kd em{display:none}
+.sd[data-p="1"] .kd::after{content:"Kudos given"}
+.sent{display:none;margin-top:12px;text-align:center;font-weight:600;color:#BE123C}
+.sd[data-p="1"] .sent{display:block}
+.for{font-size:13px;font-weight:600;color:var(--accent-deep)}
+.idea{font-size:14.5px;line-height:1.45;border:1.5px solid #FED7AA;background:#FFF7ED;border-radius:12px;padding:9px 11px;margin-top:9px}
+.by{font-size:12.5px;color:var(--mute);margin-top:9px}
+.sd-story h4{font:800 25px/1 var(--display);text-transform:uppercase;margin:6px 0 8px}
+.sd-story p:not(.for){font-size:14.5px;line-height:1.5;color:var(--ink-2)}
+.cast{display:flex;gap:4px;margin-top:12px}.cast span{width:30px;height:30px;font-size:11.5px}
+.sd-go{width:100%;margin-top:14px;font:600 16px/1 var(--body);border:0;border-radius:13px;padding:15px;background:#F97316;color:#fff;cursor:pointer;transition:transform .12s,background .2s}
+.sd-go:hover{background:#EA580C}
+.sd[data-p="1"] .sd-go,.sd[data-p="2"] .sd-go,.sd[data-p="3"] .sd-go{background:#0E1116}
+.sd-go.press{transform:scale(.97)}
+.sd-foot{display:flex;justify-content:space-between;gap:12px;margin-top:10px;font-size:13px;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){.sd-feed,.sd-ideas,.sd-story,.sd-steps li,.kd,.sd-go{transition:none}}
+@media (max-width:420px){.sd{padding:18px 16px 14px}.sd-stage{height:318px}.sd-foot{flex-direction:column;gap:2px}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar" id="bar">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="Strava Daily Digest home"><img src="assets/icon-1024.png" alt="" width="34" height="34"><span>Daily <b>Digest</b></span></a>
+    <nav aria-label="Main">
+      <a href="#video">Watch</a>
+      <a href="#story">Jonas's morning</a>
+      <a href="#screens">Screens</a>
+      <a href="https://github.com/gadominas/StravaFeed">GitHub</a>
+      <a class="btn btn-main" href="#install">Install free</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+<!-- Hero: the tagline's three beats as the headline, one plain paragraph, two buttons, the facts, and the app's live demo -->
+<section class="hero" id="top">
+  <div class="wrap">
+    <div>
+      <h1><span>Catch up.</span><span class="mark">Cheer.</span><span>Move on.</span></h1>
+      <p class="lead">Your Strava feed goes in. One page a day comes out: everyone you follow once, kudos in two taps, and comment ideas when you want something better than nice run.</p>
+      <div class="cta">
+        <a class="btn btn-main" href="#install"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Install Strava Daily Digest free</a>
+        <a class="btn btn-line" href="#video"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>Watch it, 36 seconds</a>
+      </div>
+      <p class="facts">Free · iPhone and iPad · Runs in the free Scriptable app · Needs a Strava account · AI is optional, with your own Claude or OpenAI key</p>
+    </div>
+    <!-- PER APP: the live demo (PRODUCT-SITE.md › 2). The app's main job as something a visitor can try in five seconds,
+         playing by itself until they tap, then theirs. Plain HTML, CSS and JS here, with invented content, labelled as an example. -->
+    <div class="sd" id="sd" aria-label="A live example of Strava Daily Digest" data-p="0">
+      <div class="sd-top">
+        <div><small id="sd-k">Thursday, 29 October</small><h3 id="sd-h">6 people, 10 activities</h3></div>
+        <button class="replay" id="sd-replay" type="button">Replay</button>
+      </div>
+      <ol class="sd-steps" aria-label="Steps"><li data-i="0">Catch up</li><li data-i="1">Cheer</li><li data-i="2">Move on</li></ol>
+      <div class="sd-stage" aria-live="polite">
+        <div class="sd-feed">
+          <p class="wait">Waiting for your kudos <b id="sd-n">6</b></p>
+          <div class="ath"><span class="av" style="background:#60A5FA">IL</span><div><b>Ines Laurent</b><i>Headlamp to summit · 21.3 km</i></div><span class="kd"><em>👍 Kudos</em></span></div>
+          <div class="ath"><span class="av" style="background:#FB923C">MK</span><div><b>Marta Kowal</b><i>Sunrise river run · 12.4 km</i></div><span class="kd"><em>👍 Kudos</em></span></div>
+          <div class="ath"><span class="av" style="background:#34D399">PS</span><div><b>Priya Shah</b><i>Park laps before work · 8.0 km</i></div><span class="kd"><em>👍 Kudos</em></span></div>
+          <p class="sent">Kudos sent to 6 🎉</p>
+        </div>
+        <div class="sd-ideas">
+          <p class="for">Comment for Marta · Sunrise river run</p>
+          <p class="idea">Out the door before the sun had even laced up, and two PRs to show for it. The river was clearly on your side.</p>
+          <p class="idea">Beating the dawn and your own best times before breakfast. The rest of us are still hitting snooze.</p>
+          <p class="by">✦ Ideas by Claude · tap one to use it</p>
+        </div>
+        <div class="sd-story">
+          <p class="for">The day's story</p>
+          <h4>The Great Thursday Relay</h4>
+          <p>It began in the dark, as all the best Thursdays do. Ines strapped on a headlamp at 4:48 and climbed Pine Ridge through the fog. Down at the river, Marta took the baton at 5:12…</p>
+          <div class="cast"><span style="background:#60A5FA">IL</span><span style="background:#FB923C">MK</span><span style="background:#34D399">PS</span><span style="background:#A78BFA">JP</span><span style="background:#F472B6">ED</span><span style="background:#FBBF24">TB</span></div>
+        </div>
+      </div>
+      <button class="sd-go" id="sd-go" type="button">👍 Kudos to everyone</button>
+      <div class="sd-foot"><span>Tap the button to try it.</span><span>Example, not live AI or Strava</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- Video: the intro (repo-site VIDEO.md) in a phone frame, plays muted when in view; chapters seek and follow along -->
+<section class="film" id="video">
+  <div class="wrap">
+    <div class="phone">
+      <video id="vid" src="assets/media/intro.mp4" poster="assets/media/poster.jpg" muted playsinline loop preload="metadata" aria-label="The day's digest, kudos to everyone in two taps, comment ideas for one run, then the day's story"></video>
+    </div>
+    <div class="film-copy">
+      <h2>Six friends, one minute</h2>
+      <p class="lead">The whole morning's feed on one page, everyone cheered, one comment worth writing, and the day as a story.</p>
+      <ol class="chapters" id="chapters">
+        <li><button type="button" data-t="0"><time>0:00</time>The route draws itself: the launch screen</button></li>
+        <li><button type="button" data-t="3"><time>0:03</time>The day's digest: everyone you follow, once</button></li>
+        <li><button type="button" data-t="10"><time>0:10</time>Kudos to everyone, in two taps</button></li>
+        <li><button type="button" data-t="15"><time>0:15</time>Comment ideas for Marta, from her run</button></li>
+        <li><button type="button" data-t="26"><time>0:26</time>The day's story, starring everyone</button></li>
+      </ol>
+      <p class="note">Recorded from the real app in the Scriptable emulator, with invented athletes and the AI's answers scripted.</p>
+    </div>
+  </div>
+</section>
+
+<!-- Story: a few days of a named, invented person or team using the app, told as steps (it is a sequence). The phone on
+     the left shows each step's screen (bare screens from site-assets.js); on phones each step carries its own screen. -->
+<section class="story" id="story">
+  <div class="wrap">
+    <div class="story-head">
+      <h2>A morning with the early risers</h2>
+      <p class="lead">Jonas runs at six and follows a club that runs earlier. An invented example, told with the app's real screens.</p>
+    </div>
+    <div class="story-grid">
+      <div class="stage" aria-hidden="true">
+        <div class="phone"><div class="screens" id="story-screens">
+          <img class="on" width="390" height="844" src="assets/screens/01-daily-digest.webp" alt="" data-s="0">
+          <img width="390" height="844" src="assets/screens/04-kudos-to-everyone.webp" alt="" data-s="1">
+          <img width="390" height="844" src="assets/screens/02-ai-comment-ideas.webp" alt="" data-s="2">
+          <img width="390" height="844" src="assets/screens/08-activity-details.webp" alt="" data-s="3">
+          <img width="390" height="844" src="assets/screens/06-days-story.webp" alt="" data-s="4">
+          <img width="390" height="844" src="assets/screens/16-posting-assistant.webp" alt="" data-s="5">
+        </div></div>
+      </div>
+      <ol class="steps" id="steps">
+        <li class="step on" data-s="0"><time>Thursday, 7:30</time><h3>Everyone, once, on one page</h3>
+          <p>Jonas follows forty runners and riders. The digest shows each of them once, with the day's activities, stats and photos, and who is still waiting for his kudos.</p>
+          <img class="inline-shot" width="390" height="844" src="assets/screens/01-daily-digest.webp" alt="The daily digest: each person once, with their activities and stats" loading="lazy"></li>
+        <li class="step" data-s="1"><time>7:31</time><h3>Six kudos, two taps</h3>
+          <p>Kudos to everyone gives each person one kudos, with a little celebration. Nobody gets six notifications from him.</p>
+          <img class="inline-shot" width="390" height="844" src="assets/screens/04-kudos-to-everyone.webp" alt="Kudos sent to everyone, one each, with a celebration" loading="lazy"></li>
+        <li class="step" data-s="2"><time>7:33</time><h3>Something better than nice run</h3>
+          <p>Marta set two PRs at sunrise. The comment ideas come from her stats, the weather, her photos and the comments already there.</p>
+          <img class="inline-shot" width="390" height="844" src="assets/screens/02-ai-comment-ideas.webp" alt="AI comment ideas for one activity" loading="lazy"></li>
+        <li class="step" data-s="3"><time>7:36</time><h3>The whole run, without opening Strava</h3>
+          <p>Route map, every stat, PRs, weather and photos, one tap from the digest.</p>
+          <img class="inline-shot" width="390" height="844" src="assets/screens/08-activity-details.webp" alt="Activity details with route map, stats and photos" loading="lazy"></li>
+        <li class="step" data-s="4"><time>Evening</time><h3>The day as a story</h3>
+          <p>Everyone he follows stars in one short story of the day. Funnier, shorter or in Lithuanian is one tap.</p>
+          <img class="inline-shot" width="390" height="844" src="assets/screens/06-days-story.webp" alt="The day as a story starring everyone followed" loading="lazy"></li>
+        <li class="step" data-s="5"><time>Friday</time><h3>His own run, posted with a title</h3>
+          <p>After his own run, the posting assistant suggests a title and description and saves them to Strava.</p>
+          <img class="inline-shot" width="390" height="844" src="assets/screens/16-posting-assistant.webp" alt="Title and description ideas for his own run" loading="lazy"></li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<!-- Explain (optional): the app's one idea a visitor must get, if it has one (GrillIt: the grill card's three labels) -->
+
+
+<!-- Screens: every labelled card from docs/screenshots, as written by site-assets.js, in shot order -->
+<section class="strip" id="screens" aria-label="Screens">
+  <div class="wrap strip-head">
+    <h2>Every screen</h2>
+    <div class="strip-nav"><button type="button" id="prev" aria-label="Previous screens"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></button><button type="button" id="next" aria-label="More screens"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 5l7 7-7 7"/></svg></button></div>
+  </div>
+  <div class="rail" id="rail" tabindex="0" aria-label="Screenshots, scroll sideways">
+    <img src="assets/cards/01-daily-digest.webp" width="360" height="840" alt="One page per day: everyone you follow, once, with the day’s activities, stats and photos" loading="lazy">
+    <img src="assets/cards/02-ai-comment-ideas.webp" width="360" height="840" alt="AI comment ideas: one tap writes ideas from the stats, weather, photos and comments" loading="lazy">
+    <img src="assets/cards/03-story-comic.webp" width="360" height="840" alt="The day as a comic: a funny story starring everyone you follow, drawn as pages to share" loading="lazy">
+    <img src="assets/cards/04-kudos-to-everyone.webp" width="360" height="840" alt="Kudos to everyone: two taps give each person one kudos, with a little celebration" loading="lazy">
+    <img src="assets/cards/05-photo-scan.webp" width="360" height="840" alt="Sees what’s in the photos: while ideas are written, what the photos show rises up as emojis" loading="lazy">
+    <img src="assets/cards/06-days-story.webp" width="360" height="840" alt="The day’s story: everyone stars in one story; rewrite it funnier, shorter or in Lithuanian" loading="lazy">
+    <img src="assets/cards/07-comic-looks.webp" width="360" height="840" alt="Three comic looks: pop, Cool or Old paper: every page saved to Photos in one go" loading="lazy">
+    <img src="assets/cards/08-activity-details.webp" width="360" height="840" alt="Activity details: route map, every stat, PRs, weather and photos without opening Strava" loading="lazy">
+    <img src="assets/cards/09-launch-screen.webp" width="360" height="840" alt="Launch screen: the route draws itself while the feed loads behind it" loading="lazy">
+    <img src="assets/cards/10-settings.webp" width="360" height="840" alt="Settings: colours, layout, text size and the digest’s own choices" loading="lazy">
+    <img src="assets/cards/11-story-settings.webp" width="360" height="840" alt="Story instructions: your own instructions for the story, with one-tap tweaks" loading="lazy">
+    <img src="assets/cards/12-ai-settings.webp" width="360" height="840" alt="AI settings: your own Claude or OpenAI key, any model, and the tokens used" loading="lazy">
+    <img src="assets/cards/13-update-offer.webp" width="360" height="840" alt="Update offer: a new version shows its three best features; Later waits two days" loading="lazy">
+    <img src="assets/cards/14-dark-mode.webp" width="360" height="840" alt="Dark mode: the one-line Tiny layout: country, weather and 💬 on every line" loading="lazy">
+    <img class="wide" src="assets/cards/15-kudos-widget.webp" width="360" height="331" alt="Kudos widget: who is still waiting for your kudos today, on the Home Screen" loading="lazy">
+    <img src="assets/cards/16-posting-assistant.webp" width="360" height="840" alt="Posting assistant: title and description ideas for your own run, saved to Strava" loading="lazy">
+    <img src="assets/cards/17-clean-stats.webp" width="360" height="840" alt="Stats on your photo: your photo and the same photo with your run’s stats, side by side" loading="lazy">
+    <img src="assets/cards/18-comic-wishes.webp" width="360" height="840" alt="Your comic, your plot: say what the AI-drawn comic should be about before a page is drawn" loading="lazy">
+  </div>
+</section>
+
+<!-- Install: the README's Install section, word for word in substance (INSTALL-GUIDE.md), with Copy and a QR code -->
+<section class="install" id="install">
+  <div class="wrap">
+    <h2>Install in two minutes</h2>
+    <p class="lead" style="margin-top:18px">Strava Daily Digest runs inside Scriptable, a free app for iPhone and iPad. You also need a Strava account; comment ideas and the day's story need your own Claude or OpenAI key.</p>
+    <div class="install-grid">
+      <div>
+        <ol class="how">
+          <li><div><h3>Get Scriptable</h3><p>Free on the <a href="https://apps.apple.com/app/scriptable/id1405459188">App Store</a>, for iPhone and iPad.</p></div></li>
+          <li><div><h3>Paste the installer</h3><p>In Scriptable, tap <b>+</b>, paste these two lines, name the script <i>Strava Daily Digest Installer</i> and tap ▶.</p>
+            <div class="code" id="loader"><button class="copy" type="button" data-copy="loader">Copy</button>const code = await new Request("https://raw.githubusercontent.com/gadominas/StravaFeed/main/install.js").loadString();
+await eval("(async () => {" + code + "\n})()");</div></div></li>
+          <li><div><h3>Open Strava Daily Digest</h3><p>Tap <b>Open Strava Daily Digest</b> and log in to Strava once.</p></div></li>
+        </ol>
+        
+      </div>
+      <aside class="aside">
+        <div class="desk-only"><h3>On a computer?</h3>
+        <p>Scan this with your iPhone's camera to open these steps there.</p>
+        <img class="qr" src="assets/qr-install.svg" alt="QR code linking to this install section" width="150" height="150"></div>
+        <p class="small">Updates arrive inside the app: Strava Daily Digest offers each new version with its three best changes. Your settings are kept.</p>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<!-- Privacy: four plain statements, each true of the app as it is (the README's Privacy and security section) -->
+<section class="trust" id="privacy">
+  <div class="wrap">
+    <h2>Your feed stays yours</h2>
+    <ul>
+      <li><b>Everything runs on your phone</b><span>No server in between. Settings live in Scriptable's folder in iCloud Drive.</span></li>
+      <li><b>Your Strava login stays in Scriptable</b><span>The same private browser storage as logging in to strava.com, and Log out of Strava ends it.</span></li>
+      <li><b>AI sees one activity, when you ask</b><span>Suggest sends that activity's details to the AI provider whose key you added, and nothing else.</span></li>
+      <li><b>Counts only if you say yes</b><span>Anonymous usage counts are off until you agree; your keys stay in the iOS Keychain.</span></li>
+    </ul>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="links">
+      <a href="https://github.com/gadominas/StravaFeed">GitHub</a>
+      <a href="https://github.com/gadominas/StravaFeed/blob/main/CHANGELOG.md">What's new</a>
+      <a href="https://github.com/gadominas/StravaFeed/blob/main/docs/BLUEPRINTS.md">Built with app-blueprints</a>
+    </div>
+    <div class="sisters" aria-label="More apps like this">
+      <span>More apps like this</span>
+      <a href="https://github.com/gadominas/BlogPulse"><img src="https://raw.githubusercontent.com/gadominas/BlogPulse/main/docs/icon-1024.png" alt="BlogPulse" width="30" height="30"></a><a href="https://github.com/gadominas/Go2FGym"><img src="https://raw.githubusercontent.com/gadominas/Go2FGym/main/docs/icon-1024.png" alt="Go2FGym" width="30" height="30"></a><a href="https://github.com/gadominas/Vintly"><img src="https://raw.githubusercontent.com/gadominas/Vintly/main/docs/icon-1024.png" alt="Vintly" width="30" height="30"></a><a href="https://github.com/gadominas/StockIt"><img src="https://raw.githubusercontent.com/gadominas/StockIt/main/docs/icon-1024.png" alt="Stockit" width="30" height="30"></a>
+    </div>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var $ = function (s) { return document.querySelector(s); };
+
+  // top bar: a hairline once the page scrolls
+  var bar = $('#bar');
+  addEventListener('scroll', function () { bar.classList.toggle('scrolled', scrollY > 8); }, { passive: true });
+
+  // ── PER APP: the live demo. Starts when on screen; stops playing by itself the moment a visitor taps; Reduce Motion
+  //    shows it still, ready to tap. GrillIt's is the reference (a question, its recommended answer, the card filling up).
+  var sd = $('#sd'), sgo = $('#sd-go'), sk = $('#sd-k'), sh = $('#sd-h'), sn = $('#sd-n');
+  var SD = [
+    { k: 'Thursday, 29 October', h: '6 people, 10 activities', go: '👍 Kudos to everyone', n: '6' },
+    { k: 'Kudos to everyone', h: 'Six kudos, two taps', go: '✦ Comment ideas for Marta', n: '0' },
+    { k: 'Comment for Marta', h: 'Ideas from her run', go: "The day's story", n: '0' },
+    { k: "The day's story", h: 'Everyone in one story', go: 'Start again', n: '0' }
+  ];
+  var sp = 0, sauto = !reduce, stimer = null;
+  function sshow(n) { sp = n; sd.setAttribute('data-p', n); sk.textContent = SD[n].k; sh.textContent = SD[n].h; sgo.textContent = SD[n].go; sn.textContent = SD[n].n; }
+  function spress() { sgo.classList.add('press'); setTimeout(function () { sgo.classList.remove('press'); }, 160); }
+  function stick() { if (!sauto) return; spress(); sshow((sp + 1) % SD.length); stimer = setTimeout(stick, sp >= 2 ? 3800 : 2600); }
+  function sstart() { clearTimeout(stimer); if (sauto) stimer = setTimeout(stick, 2200); }
+  sgo.addEventListener('click', function () { sauto = false; clearTimeout(stimer); sshow((sp + 1) % SD.length); });
+  $('#sd-replay').addEventListener('click', function () { clearTimeout(stimer); sshow(0); sstart(); });
+  sd.addEventListener('pointerdown', function (e) { if (e.target !== $('#sd-replay')) { sauto = false; clearTimeout(stimer); } });
+  var sseen = false;
+  new IntersectionObserver(function (es) { if (es[0].isIntersecting && !sseen) { sseen = true; sstart(); } }, { threshold: .4 }).observe(sd);
+  sshow(0);
+
+  // ── video: plays muted when in view; chapters seek and follow along ──
+  var vid = $('#vid'), chs = [].slice.call(document.querySelectorAll('#chapters button'));
+  if (vid) {
+    new IntersectionObserver(function (es) {
+      if (es[0].isIntersecting) { if (!reduce) vid.play().catch(function () {}); } else vid.pause();
+    }, { threshold: .35 }).observe(vid);
+    chs.forEach(function (b) { b.addEventListener('click', function () { vid.currentTime = +b.dataset.t; vid.play().catch(function () {}); }); });
+    vid.addEventListener('timeupdate', function () {
+      var t = vid.currentTime, on = 0;
+      chs.forEach(function (b, k) { if (t >= +b.dataset.t) on = k; });
+      chs.forEach(function (b, k) { b.classList.toggle('on', k === on); });
+    });
+    if (reduce) vid.setAttribute('controls', '');
+  }
+
+  // ── story: the phone shows the step you're reading ──
+  var steps = [].slice.call(document.querySelectorAll('.step')), shots = [].slice.call(document.querySelectorAll('#story-screens img'));
+  var io = new IntersectionObserver(function (es) {
+    es.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      var s = e.target.dataset.s;
+      steps.forEach(function (x) { x.classList.toggle('on', x === e.target); });
+      shots.forEach(function (x) { x.classList.toggle('on', x.dataset.s === s); });
+    });
+  }, { rootMargin: '-45% 0px -45% 0px' });
+  steps.forEach(function (s) { io.observe(s); });
+
+  // ── screens strip ──
+  var rail = $('#rail');
+  var by = function () { return Math.min(rail.clientWidth * .8, 900); };
+  $('#prev').addEventListener('click', function () { rail.scrollBy({ left: -by(), behavior: reduce ? 'auto' : 'smooth' }); });
+  $('#next').addEventListener('click', function () { rail.scrollBy({ left: by(), behavior: reduce ? 'auto' : 'smooth' }); });
+
+  // ── copy buttons ──
+  document.querySelectorAll('[data-copy]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var box = document.getElementById(b.dataset.copy), text = box.textContent.replace(/^Copy|^Copied/, '').trim();
+      (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () {
+        b.textContent = 'Copied'; b.classList.add('ok'); setTimeout(function () { b.textContent = 'Copy'; b.classList.remove('ok'); }, 1800);
+      }, function () { var r = document.createRange(); r.selectNodeContents(box); var s = getSelection(); s.removeAllRanges(); s.addRange(r); });
+    });
+  });
+})();
+</script>
+</body>
+</html>
