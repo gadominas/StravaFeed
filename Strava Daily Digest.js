@@ -153,7 +153,7 @@ const AI_INVITE = {
 };
 
 // This build's version. When releasing, bump it and add a matching entry to releases.json (see docs/RELEASING.md).
-const VERSION = '1.48.0';
+const VERSION = '1.48.1';
 const APP_ID = 'stravafeed';   // unique per app, never changes
 
 // ───────── Blueprints ─────────
@@ -196,6 +196,48 @@ if (qp.days) DIGEST.DAYS_BACK = parseInt(qp.days, 10) || 0;
 // ───────────────────────────── main flow ─────────────────────────────
 
 const KC_ATHLETE = 'strava-digest-athlete-id';
+// ── 🔑 Staying logged in: a session log, Strava's "remember me" ticked, and your email filled in ──
+// iOS keeps a web view's session cookies (no expiry date) only while Scriptable runs; once iOS closes it in the background
+// they're gone. These notes show in Settings › Updates › Start-up log which cookies Strava left and when a session ended.
+const KC_SESSION = 'strava-digest-session';          // { loginAt, okAt }: times only
+const KC_LOGIN_EMAIL = 'strava-digest-login-email';  // the email typed on Strava's login page, to fill in next time
+const sessionInfo = () => { try { return JSON.parse(Keychain.get(KC_SESSION)) || {}; } catch (e) { return {}; } };
+const sessionSave = (o) => { try { Keychain.set(KC_SESSION, JSON.stringify(Object.assign(sessionInfo(), o))); } catch (e) {} };
+const agoText = (t) => { if (!t) return 'unknown'; const m = Math.round((Date.now() - t) / 60000); return m < 90 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+// Two marker cookies on strava.com: one with no expiry (gone when iOS ended the web view's process), one for a year
+const SESSION_PROBE = `(async () => {
+  const has = (n) => new RegExp('(^|; )' + n + '=1').test(document.cookie);
+  const out = { alive: has('sd_alive'), kept: has('sd_kept'), cookies: null };
+  document.cookie = 'sd_alive=1; path=/; secure; samesite=lax';
+  document.cookie = 'sd_kept=1; path=/; max-age=31536000; secure; samesite=lax';
+  try { if (window.cookieStore) out.cookies = (await cookieStore.getAll()).filter((c) => !/^sd_/.test(c.name))
+    .map((c) => c.name + ' ' + (c.expires ? Math.max(0, Math.round((c.expires - Date.now()) / 864e5)) + 'd' : 'session')); } catch (e) {}
+  return out; })()`;
+// On Strava's login page (in the window you see): tick "remember me" / "keep me signed in", fill in the email typed last
+// time, and keep what's typed now (in this origin's storage, read back once you're in). Safe to run again and again.
+const LOGIN_HELPER = (email) => `(function () {
+  if (!/(^|\\.)strava\\.com$/.test(location.hostname)) return '';
+  var out = { remember: 'none', filled: false };
+  var boxes = [].slice.call(document.querySelectorAll('input[type=checkbox]'));
+  var rx = /remember|keep me|stay (signed|logged) in|neatsijungti|prisiminti/i;
+  boxes.forEach(function (b) {
+    var lab = (b.labels && b.labels[0] ? b.labels[0].textContent : '') + ' ' + (b.name || '') + ' ' + (b.id || '') + ' ' + (b.getAttribute('aria-label') || '');
+    if (!rx.test(lab)) return;
+    if (!b.checked) { b.click(); if (!b.checked) b.checked = true; out.remember = 'ticked'; } else if (out.remember !== 'ticked') out.remember = 'on';
+  });
+  var f = document.querySelector('input[type=email], input[name=email], input[autocomplete=email], input[autocomplete=username]');
+  if (f) {
+    var saved = ${JSON.stringify(email || '')};
+    if (saved && !f.value && !f.dataset.sdFilled) {
+      var set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(f, saved);
+      f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); out.filled = true;
+    }
+    f.dataset.sdFilled = '1';
+    if (!f.dataset.sdKeep) { f.dataset.sdKeep = '1'; var keep = function () { try { localStorage.setItem('sd_login_email', f.value.trim()); } catch (e) {} };
+      f.addEventListener('input', keep); f.addEventListener('change', keep); if (f.form) f.form.addEventListener('submit', keep, true); keep(); }
+  }
+  return JSON.stringify(out);
+})()`;
 // 1.9.x and earlier kept settings and remembered picks in these Keychain entries; moved to settings.json on first run.
 const KC_AI_LANG = 'strava-digest-ai-lang';
 const KC_AI_MODE = 'strava-digest-ai-mode';
@@ -294,19 +336,59 @@ async function main() {
   const status = (t) => js(`window.setStatus && window.setStatus(${JSON.stringify(t)})`);
   const count = (n) => js(`window.setCount && window.setCount(${+n || 0})`);
 
+  // 🔑 What the web view still has from last time, for the session notes in the start-up log
+  async function sessionProbe() {
+    try { return (await sx(SESSION_PROBE, 8000)) || {}; } catch (e) { return {}; }
+  }
+  const markerNote = (pr) => pr.alive === undefined ? '' : `; since the last run: session cookies ${pr.alive ? 'kept' : 'gone (iOS had closed Scriptable)'}, long-lived cookies ${pr.kept ? 'kept' : 'gone'}`;
+  // the window you see is on Strava's login page: tick "remember me", fill in the email
+  let loginNote = '';
+  async function loginHelper() {
+    try {
+      const email = Keychain.contains(KC_LOGIN_EMAIL) ? Keychain.get(KC_LOGIN_EMAIL) : '';
+      const raw = await Promise.race([ui.evaluateJavaScript(LOGIN_HELPER(email), false), pause(3000).then(() => '')]);
+      if (!raw) return;
+      const r = JSON.parse(raw);
+      const note = `remember-me box ${r.remember === 'none' ? 'not on the page' : r.remember === 'ticked' ? 'ticked' : 'already on'}`;
+      if (r.filled) startLog('session: login page: your email filled in');
+      if (note !== loginNote) { loginNote = note; startLog('session: login page: ' + note); }
+    } catch (e) {}
+  }
+  async function afterLogin(pr) {
+    try {
+      // the window you logged in with is still on strava.com: read it there (and from the hidden one, which shares storage on iOS)
+      const READ = `(function () { var v = ''; try { v = localStorage.getItem('sd_login_email') || ''; localStorage.removeItem('sd_login_email'); } catch (e) {} return v; })()`;
+      let typed = '';
+      try { typed = await Promise.race([ui.evaluateJavaScript(READ, false), pause(3000).then(() => '')]); } catch (e) {}
+      if (!typed) typed = await sx(READ, 5000);
+      if (typed && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typed)) Keychain.set(KC_LOGIN_EMAIL, typed);
+    } catch (e) {}
+    sessionSave({ loginAt: Date.now(), okAt: Date.now() });
+    const after = await sessionProbe();
+    startLog(`session: logged in${loginNote ? ' (' + loginNote + ')' : ''}; cookies Strava left readable: ${after.cookies ? (after.cookies.join(', ') || 'none') : 'not readable on this iOS'}`);
+  }
+
   async function startSession() {
     await sv.loadURL(`${STRAVA}/robots.txt`);
+    const probe = await sessionProbe(), was = sessionInfo();
     // Fast path: remembered athlete id + one feed request (also proves we're logged in).
     let me = athleteId() || (Keychain.contains(KC_ATHLETE) ? Keychain.get(KC_ATHLETE) : null);
     let first = me ? await firstPage(me) : null;
-    if (first) return { me, first };
+    if (first) {
+      startLog(`session: still logged in, logged in ${agoText(was.loginAt)}${markerNote(probe)}`);
+      sessionSave({ okAt: Date.now() });
+      return { me, first };
+    }
 
     status('Checking your Strava login');
     if (!(await authInfo(sx)).loggedIn) {
       startLog('not logged in to Strava: login page shown');
+      startLog(`session: logged out; logged in ${agoText(was.loginAt)}, last seen logged in ${agoText(was.okAt)}${markerNote(probe)}`);
       await ui.loadHTML(page(`<div class="center"><h1>Log in to Strava</h1><p>Use email and password or the emailed code. Google sign-in usually doesn't work here.<br>The digest opens by itself once you're logged in.</p><br><button data-act="login">Log in to Strava</button></div>`));
-      while (!closed && !(await authInfo(sx)).loggedIn) await sleep(2500);
+      loginNote = '';
+      while (!closed && !(await authInfo(sx)).loggedIn) { await loginHelper(); await sleep(2500); }
       if (closed) return null;
+      await afterLogin(probe);
       await ui.loadHTML(bootScreen('Logged in. Loading your feed'));
     }
     me = athleteId() || await sx('__SD.athleteId()');
@@ -755,6 +837,7 @@ async function main() {
     try { await sv.loadURL(`${STRAVA}/robots.txt`); r = (await sx('__SD.logout()', cfg('pageWait') * 3000)) || r; }
     catch (e) { r.tries.push(String(e.message || e)); }
     startLog(`log out: ${r.loggedOut ? 'signed out' : 'still signed in'} (${(r.tries || []).join(', ')})`);
+    if (r.loggedOut) sessionSave({ loginAt: 0, okAt: 0 });   // you logged out: the next session note starts fresh
     // forget the account whatever Strava answered: its id, its cached activities, and the widget's names
     if (Keychain.contains(KC_ATHLETE)) Keychain.remove(KC_ATHLETE);
     if (settings.cfg && settings.cfg.athleteId) { delete settings.cfg.athleteId; saveSettings(); }

@@ -61,6 +61,8 @@ against a pretend strava.com whose session can end and start again, and checks w
 
 19. **Emoji comments** (`19-emoji-comments.js`): the 😀 button picks 50% of the people waiting for your kudos (never anyone who has them), one AI request, emoji only (letters dropped, a missing one filled in), edit, 🔁 a different idea, ✕ leave out, ➤ send one, Send all (two taps) one by one with a refused one marked, 100% kept for next time, no AI key asks nothing.
 
+20. **Staying logged in** (`20-staying-logged-in.js`): “Remember me” is ticked on Strava's login page and sent with the login, the typed email is kept and filled in on the next login page, and the start-up log notes the ended session, the new login and a still-working one.
+
 Sections 0 to 7 are in `app.test.js`; 8 and up are one file each in `tests/app/` (`{ n, title, run(browser, H) }`).
 They share `tests/lib/`:
 

@@ -2,6 +2,18 @@
 
 All notable changes to Strava Daily Digest. Generated from `releases.json`; edit that file, not this one.
 
+## 1.48.1 (2026-12-28): Staying logged in
+
+- 🔑 **Remember me, ticked**: On Strava's login page the app ticks “Remember me” or “Keep me signed in” when Strava offers it.
+- ✉️ **Your email, filled in**: The email you typed last time is already in the box: a re-login is just the code.
+- 🧾 **Session notes**: Settings › Updates › Start-up log now says when a session ended and which cookies survived.
+
+**Changes**
+
+- The start-up log notes every session: when you logged in, when it was last seen working, and whether the web view's session cookies and long-lived cookies survived since the last run (session cookies vanish when iOS closes Scriptable in the background)
+- After logging in, it lists the login cookies Strava left readable and how long they last (names only, never values; needs iOS 18.4 or later)
+- The email you type on Strava's login page is kept in the Keychain and filled in next time; logging out keeps it
+
 ## 1.48.0 (2026-12-28): Emoji comments
 
 - 😀 **Emoji comments**: The 😀 button next to 👍 All gives a random half of the people waiting for your kudos an emoji comment picked by AI.
