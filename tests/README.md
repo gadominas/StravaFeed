@@ -59,6 +59,8 @@ against a pretend strava.com whose session can end and start again, and checks w
 
 18. **Comment text in any shape** (`18-comment-text.js`): plain text, rich text in an object and parts with an @mention all show as words, never “[object Object]”.
 
+19. **Emoji comments** (`19-emoji-comments.js`): the 😀 button picks 50% of the people waiting for your kudos (never anyone who has them), one AI request, emoji only (letters dropped, a missing one filled in), edit, 🔁 a different idea, ✕ leave out, ➤ send one, Send all (two taps) one by one with a refused one marked, 100% kept for next time, no AI key asks nothing.
+
 Sections 0 to 7 are in `app.test.js`; 8 and up are one file each in `tests/app/` (`{ n, title, run(browser, H) }`).
 They share `tests/lib/`:
 

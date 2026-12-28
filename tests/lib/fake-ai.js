@@ -20,6 +20,7 @@ const KINDS = [
   ['overlay', /You design how a sports activity's statistics are drawn/],
   ['redesign', /You are the art director of a Strava post/],
   ['style', /You study how one person writes comments/],
+  ['emoji', /emoji-only comments/],
 ];
 const kindOf = (system) => (KINDS.find(([, rx]) => rx.test(system)) || ['other'])[0];
 
@@ -44,6 +45,7 @@ const DEFAULTS = {
   overlay: () => ({ position: 'bottom-left', layout: 'stack', font: 'condensed', stats: [{ label: 'DIST', value: '8.1 km' }, { label: 'PACE', value: '4:57 /km' }] }),
   redesign: () => ({ prompt: 'Repaint as a faded 1970s film photo.', headline: 'Morning Run', stats: [{ label: 'DIST', value: '8.1 km' }] }),
   style: () => 'Use short sentences.\nOne emoji at most.',
+  emoji: (c) => { let list = []; try { list = JSON.parse(c.user); } catch (e) {} const pool = ['🌅🏃💪', '🚴⛰️🔥', '🏊💦👏', '🥾🌲✨', '🌧️🏃😅', '🏅⚡', '☕🌄👏']; const o = {}; list.forEach((a, i) => { o[a.id] = pool[i % pool.length]; }); return o; },
   other: () => '{}',
   image: () => ({ png: png() }),
 };

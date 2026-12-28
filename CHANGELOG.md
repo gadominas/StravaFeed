@@ -2,6 +2,20 @@
 
 All notable changes to Strava Daily Digest. Generated from `releases.json`; edit that file, not this one.
 
+## 1.48.0 (2026-12-28): Emoji comments
+
+- 😀 **Emoji comments**: The 😀 button next to 👍 All gives a random half of the people waiting for your kudos an emoji comment picked by AI.
+- 👀 **You review first**: Change any emoji, ask for another idea, leave someone out, then send one by one or all at once.
+- 🎯 **Made for each activity**: Sport, time of day, weather, distance, climbing, PRs, photos and the title decide the emoji.
+
+**Changes**
+
+- 😀 next to 👍 All: picks a random share of the people waiting for your kudos (50% by default; 25, 50, 75 or 100% in the sheet, kept for next time, and in Settings › Comments) and asks the AI for one emoji-only comment for each
+- Only activities without your kudos and without a comment from you are ever in the queue; anything that isn't an emoji is dropped from the AI's answer, and a missing one gets a fallback from the activity
+- The queue: edit an emoji, 🔁 for a different idea, ✕ to leave someone out, ➤ to send one; 😀 Send all asks first, then sends one at a time and marks any Strava refuses so you can try again; 🎲 New pick picks other people
+- Emoji comments don't count towards Learn my style; AI settings › Token usage lists them as Emoji comments
+- New app test (19) covers the pick, the cleaning, editing, sending one and all, a refused comment, 100% and no AI key
+
 ## 1.47.0 (2026-11-22): A night run to open with
 
 - 🏃 **A real runner**: The opening screens now show a runner with proper proportions and a full stride, kit and all.

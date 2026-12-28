@@ -153,7 +153,7 @@ const AI_INVITE = {
 };
 
 // This build's version. When releasing, bump it and add a matching entry to releases.json (see docs/RELEASING.md).
-const VERSION = '1.47.0';
+const VERSION = '1.48.0';
 const APP_ID = 'stravafeed';   // unique per app, never changes
 
 // ───────── Blueprints ─────────
@@ -566,7 +566,19 @@ async function main() {
         const r = await postComment(sx, String(p.id), String(p.text || ''));
         ok = !!r.ok; msg = r.error || '';
         if (r.via) console.log('Comment sent via ' + r.via);
-        if (ok) { feed.update(p.id, a => { a.comments++; }); rememberSent(String(p.text || '').trim()); track('comment_posted'); }
+        if (ok) { feed.update(p.id, a => { a.comments++; }); if (p.emoji === '1') track('emoji_comment_posted'); else { rememberSent(String(p.text || '').trim()); track('comment_posted'); } }   // emoji comments don't teach your style
+      } else if (head === 'emoji-ideas') {
+        // 😀 Emoji comments: the page picked the people (a random share of those waiting for your kudos)
+        if (!aiKey()) msg = 'NEED_KEY';
+        else {
+          const me = String(feed.me() || '');
+          const acts = String(p.ids || '').split(',').filter(Boolean).slice(0, 60).map(id => feed.get(id))
+            .filter(a => a && !a.hasKudoed && !(a.cmts || []).some(c => me && String(c.athleteId) === me));   // never one you've liked or commented on
+          const em = acts.length ? await aiEmojis(acts, me, emojiOnly(p.avoid, 8)) : {};
+          ok = true;
+          msg = JSON.stringify({ by: PROVIDERS[aiSettings.aiProvider], items: acts.map(a => ({ id: String(a.id), who: a.athleteName || '', title: a.name || '', sport: emoji(a.type), emoji: em[a.id].emoji, ai: em[a.id].ai })) });
+          track('emoji_ideas', { asked: String(p.ids || '').split(',').filter(Boolean).length, got: acts.length, provider: aiSettings.aiProvider });
+        }
       } else if (head === 'suggest') {
         const a = feed.get(p.id);
         if (!a) msg = 'Activity not found.';
@@ -1674,6 +1686,49 @@ function readComments(text) {
 
 // Exactly the number of ideas set in Settings: extra ones are dropped, and when the model sends fewer (or repeats
 // itself) it is asked once for the missing ones.
+// ── 😀 Emoji comments: one short emoji-only comment for each of a random share of the people waiting for your kudos ──
+// The AI picks the emoji from each activity (sport, time of day, weather, distance, climbing, PRs, photos, title); you
+// review and edit the queue, then send one by one or all at once. Only activities without your kudos (and without a
+// comment from you) are ever in it.
+const EMOJI_PROMPT = [
+  'You react to friends\' Strava activities with emoji-only comments, as the user, as if typed quickly on a phone.',
+  'For every activity in the list write one comment made only of emoji: 1 to 4 emoji, no letters, no numbers, no punctuation.',
+  'Make each one fit that one activity: the sport (🏃 🚴 🏊 🥾 🧗 🏋️ ⛷️ 🧘), the time of day (🌅 early start, 🌙 late, ☕ morning), the weather (🌧️ ❄️ 🥶 🥵 💨 ☀️), a long distance or big climbing (🏔️ ⛰️ 💪), a PR or race (🏅 🏆 ⚡), what the photos show, and the title or description.',
+  'Vary them across the list: no two the same, not all starting with the same emoji, and 👏, 🔥 or 💪 in only a few of them.',
+  'Friendly only: nothing about pace, body or looks, no mocking emoji (🐌 🐢 💀 🤡), nothing rude or suggestive. A short or slow activity still gets warm credit.',
+  'When an activity has previous_suggestion, the user wants a different idea: write a clearly different one.',
+  'Reply with JSON only, no other text: an object with every id given as a key and its emoji comment as the value, {"123": "🌅🏃‍♂️💪", …}.',
+].join('\n');
+// Only the emoji of a text, at most max of them (skin tones, ZWJ sequences and flags kept whole)
+const EMOJI_RX = /\p{Regional_Indicator}{2}|[\p{Extended_Pictographic}\u2600-\u27BF](?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D[\p{Extended_Pictographic}\u2600-\u27BF](?:\uFE0F|\p{Emoji_Modifier})?)*\u20E3?/gu;
+function emojiOnly(s, max = 4) { return (String(s || '').match(EMOJI_RX) || []).slice(0, max).join(''); }
+// Without an AI answer for an activity: its sport and what stands out, plus a cheer
+function emojiFallback(a, i = 0) {
+  const sig = activitySignals(a).map(x => x.e).filter(Boolean).slice(0, 2);
+  return emojiOnly(sig.join('') + ['👏', '🙌', '💪', '🔥', '✨'][i % 5], 4) || '👏';
+}
+async function aiEmojis(acts, me = '', avoid = '') {
+  const out = {}, provider = aiSettings.aiProvider;
+  for (let i = 0; i < acts.length; i += 20) {   // 20 activities a request keeps each answer short and quick
+    const part = acts.slice(i, i + 20);
+    const data = part.map(a => {
+      const f = activityFacts(a, me);
+      delete f.comments; delete f.description_emojis;
+      f.description = a.description ? a.description.slice(0, 300) : null;
+      return Object.assign({ id: String(a.id) }, f, avoid && part.length === 1 ? { previous_suggestion: avoid } : {});
+    });
+    let map = {};
+    try {
+      const text = await aiCall(EMOJI_PROMPT, JSON.stringify(data), 1500, 'emoji', provider);
+      const j = parseJSON(repairJSON(text));
+      if (Array.isArray(j)) j.forEach((x, k) => { if (x && typeof x === 'object') map[String(x.id)] = x.emoji || x.comment || x.text; else if (part[k]) map[String(part[k].id)] = x; });
+      else if (j && typeof j === 'object') map = j;
+    } catch (e) { console.warn('Emoji comments: ' + e.message); if (i === 0 && acts.length <= 20) throw e; }
+    part.forEach((a, k) => { const e = emojiOnly(map[String(a.id)]); out[a.id] = e ? { emoji: e, ai: true } : { emoji: emojiFallback(a, i + k), ai: false }; });
+  }
+  return out;
+}
+
 async function aiComments(a, system, images = [], extra = {}, me = '') {
   const provider = aiSettings.aiProvider, n = ideaCount();
   const user = JSON.stringify(Object.assign(activityFacts(a, me), extra));
@@ -2155,6 +2210,7 @@ const CONFIG = [
   ["Comments", [
     { k: "styleComments", label: "Comments read to learn your style", help: "Your latest comments on Strava", unit: "comments", def: 20, min: 5, max: 50, step: 5 },
     { k: "suggestions", label: "✨ Comment ideas per tap", unit: "", def: 3, min: 1, max: 5, step: 1 },
+    { k: "emojiShare", label: "😀 Emoji comments go to", help: "A random share of the people waiting for your kudos", unit: "%", def: 50, min: 10, max: 100, step: 10 },
   ]],
   ["Widget", [
     { k: "widgetRefreshMin", label: "Ask iOS to refresh every", help: "iOS decides the exact timing", unit: "min", def: 15, min: 15, max: 120, step: 15 },
@@ -3889,7 +3945,7 @@ const ICON_REFRESH = '<svg class="hico" viewBox="0 0 24 24" aria-hidden="true"><
 // Sticky app header: brand row, then day switcher + "kudos to all", always within reach.
 function appHeader(daysBack, open, people) {
   const all = !people ? ''
-    : open > 0 ? `<button class="allk" data-act="kudo-all" data-label="👍 All ${open}" aria-label="Give kudos to all ${open}, one each">👍 All ${open}</button>`
+    : open > 0 ? `<button class="allk" data-act="kudo-all" data-label="👍 All ${open}" aria-label="Give kudos to all ${open}, one each">👍 All ${open}</button><button class="allk emo" data-act="emoji-open" aria-label="Emoji comments for people waiting for your kudos">😀</button>`
     : `<button class="allk done" disabled aria-label="Everyone has your kudos">✓ All</button>`;
   return `<header class="hdr">
     <div class="brand"><span class="brand-mark">${LOGO}</span><span class="brand-name">Daily <span class="x">Digest</span></span>
@@ -4344,6 +4400,32 @@ button.all{width:100%;margin:0 0 14px;padding:12px}
 .allk{flex:none;padding:8px 13px;font-size:calc(13px * var(--ts));white-space:nowrap;font-variant-numeric:tabular-nums}
 .allk.done{background:var(--card);color:var(--mut)}
 .allk.armed{background:var(--fg);color:var(--bg)}
+/* 😀 Emoji comments */
+.allk.emo{background:var(--card);color:var(--fg);border:1px solid var(--line)}
+#esheet{position:fixed;inset:0;z-index:47;background:rgba(0,0,0,.5);display:flex;align-items:flex-end}
+#esheet[hidden]{display:none}
+#esheet .msb{gap:12px}
+.emctl{display:flex;gap:8px;align-items:center}
+.emctl .emshare{flex:1}
+.emctl .emshare button{padding:8px 4px;font-size:13px}
+.emnew{flex:none;white-space:nowrap}
+.emlist{display:flex;flex-direction:column}
+.emrow{display:flex;align-items:center;gap:7px;padding:10px 0;border-bottom:1px solid var(--line)}
+.emav{flex:none;width:36px;height:36px}
+.emav .av{width:36px;height:36px;border-radius:50%;object-fit:cover;display:grid;place-items:center;font-size:13px;margin:0}
+.emtx{flex:1;min-width:0}
+.emtx b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.emtx small{display:block;color:var(--mut);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.emin{flex:none;width:80px;padding:7px 4px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--fg);font-size:19px;text-align:center;letter-spacing:0}
+.emin:focus{border-color:var(--accent);outline:none}
+.emic{flex:none;width:30px;height:30px;padding:0;border-radius:50%;background:var(--soft);color:var(--fg);font-size:14px}
+.emgo{flex:none;width:38px;height:38px;padding:0;border-radius:50%;font-size:16px}
+.emload{flex:none;width:80px;text-align:center;color:var(--mut);font-size:22px;animation:papulse 1.2s ease-in-out infinite}
+.emok{flex:none;width:40px;height:40px;border-radius:50%;background:#2fbf71;color:#fff;display:grid;place-items:center;font-weight:800}
+.emrow.sent{opacity:.7}
+.emrow.fail .emin{border-color:#e5484d}
+.emrow.fail .emgo{background:#e5484d}
+.emall.armed{background:var(--fg);color:var(--bg)}
 .scan{margin:28px auto 0;max-width:34em;font-size:calc(12px * var(--ts));line-height:1.5;color:var(--mut);word-break:break-word}
 .sec{display:flex;align-items:center;gap:8px;font-size:calc(13px * var(--ts));font-weight:700;color:var(--mut);margin:18px 6px 10px}
 .sec:first-of-type{margin-top:4px}
@@ -5642,6 +5724,107 @@ function kudosParty(items){
     });
   });
 }
+// ── 😀 Emoji comments: a random share of the people waiting for your kudos gets an emoji comment picked by AI;
+// you review the queue (edit, swap, leave out), then send one by one or all at once ──
+var EMO=null, EMO_SHARES=[25,50,75,100];
+function emoShare(){ var v=SET&&SET.cfg&&SET.cfg.emojiShare; return +v||EMOJISHARE||50; }
+function emoWaiting(){
+  return [].slice.call(document.querySelectorAll('section.person .person-k:not(.done)')).map(function(b){
+    var sec=b.closest('section.person'), av=sec&&sec.querySelector('.av');
+    return { id:b.dataset.kudo, pid:b.dataset.pid, av:av?av.outerHTML.replace(/ data-athlete="[^"]*"/,''):'' };
+  }).filter(function(x){ return x.id; });
+}
+function emoPick(all,share){
+  var a=all.slice(); for(var i=a.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)), t=a[i]; a[i]=a[j]; a[j]=t; }
+  return a.slice(0,Math.max(1,Math.round(a.length*share/100)));
+}
+function emoOpen(){
+  if(!EMOJIAI) return toast('Emoji comments need an AI key: Settings › AI');
+  if(!emoWaiting().length) return toast('Nobody is waiting for your kudos');
+  var ov=document.getElementById('esheet');
+  if(!ov){ ov=document.createElement('div'); ov.id='esheet'; ov.setAttribute('role','dialog'); ov.setAttribute('aria-modal','true'); ov.setAttribute('aria-label','Emoji comments');
+    ov.innerHTML='<div class="msp"><div class="msgrab"></div><div class="msh"></div><div class="msb"></div><div class="msf"></div></div>';
+    ov.addEventListener('click',function(e){ if(e.target===ov) emoClose(); });
+    document.body.appendChild(ov); }
+  ov.hidden=false; document.body.style.overflow='hidden';
+  EMO={share:emoShare(),rows:[],busy:true,armed:false,sending:false}; emoLoad();
+}
+function emoClose(){ var ov=document.getElementById('esheet'); if(ov) ov.hidden=true; document.body.style.overflow=''; if(EMO&&!EMO.sending) EMO=null; }
+function emoLoad(){
+  var E=EMO, all=emoWaiting(); E.total=all.length; E.err=''; E.armed=false;
+  E.rows=emoPick(all,E.share).map(function(x){ return {id:x.id,pid:x.pid,av:x.av,state:'load'}; });
+  E.busy=true; emoRender();
+  send('emoji-ideas',{ids:E.rows.map(function(r){ return r.id; }).join(',')},function(ok,msg){
+    if(EMO!==E) return; E.busy=false;
+    if(msg==='NEED_KEY'){ E.err='Emoji comments need an AI key: Settings › AI.'; E.rows=[]; return emoRender(); }
+    if(!ok){ E.err=msg||'The emojis didn’t come back. Try again.'; E.rows=[]; return emoRender(); }
+    var d={}; try{ d=JSON.parse(msg); }catch(e){}
+    var by={}; (d.items||[]).forEach(function(it){ by[it.id]=it; });
+    E.rows=E.rows.filter(function(r){ return by[r.id]; }).map(function(r){ var it=by[r.id]; return Object.assign(r,{who:it.who,title:it.title,sport:it.sport,emoji:it.emoji,state:'ready'}); });
+    E.by=d.by||''; emoRender();
+  });
+}
+function emoReady(){ return EMO?EMO.rows.filter(function(r){ return r.state==='ready'||r.state==='fail'; }):[]; }
+function emoRender(){
+  var E=EMO, ov=document.getElementById('esheet'); if(!E||!ov) return;
+  var sent=E.rows.filter(function(r){ return r.state==='sent'; }).length, left=emoReady().length;
+  ov.querySelector('.msh').innerHTML='<span class="mic" aria-hidden="true">😀</span><div class="mtt"><b>Emoji comments</b><small>'+(E.busy?'Picking emojis…':E.rows.length+' of '+E.total+' waiting for your kudos, picked at random')+'</small></div><button class="mbtn" data-act="emo-close" aria-label="Close">✕</button>';
+  var h='<div class="emctl"><div class="pamode emshare" role="group" aria-label="Share of the people waiting">'+EMO_SHARES.map(function(v){ return '<button data-act="emo-share" data-v="'+v+'" class="'+(E.share===v?'on':'')+'"'+(E.busy||E.sending?' disabled':'')+' aria-pressed="'+(E.share===v)+'">'+v+'%</button>'; }).join('')+'</div>'+
+    '<button class="ghost sm emnew" data-act="emo-new"'+(E.busy||E.sending?' disabled':'')+'>🎲 New pick</button></div>';
+  if(E.busy) h+='<div class="paload"><span class="paspin" aria-hidden="true"></span><div><b>Reading '+E.rows.length+' activities…</b><small>Sport, time of day, weather, distance, climbing, PRs and photos, then an emoji comment for each</small></div></div>';
+  if(E.err) h+='<p class="mnote">'+escH(E.err)+'</p>';
+  if(!E.busy&&!E.err&&!E.rows.length) h+='<p class="mnote">Everyone picked already has your kudos or a comment from you. Try 🎲 New pick.</p>';
+  if(!E.busy&&E.rows.length) h+='<p class="mnote">Only activities without your kudos. Tap an emoji to change it, 🔁 for another idea, ✕ to leave someone out.</p>';
+  h+='<div class="emlist">'+E.rows.map(function(r){
+    var st=r.state, done=st==='sent';
+    return '<div class="emrow '+st+'" data-eid="'+escH(r.id)+'"><span class="emav">'+(r.av||'')+'</span>'+
+      '<div class="emtx"><b>'+escH(r.who||'…')+'</b><small>'+escH((r.sport?r.sport+' ':'')+(r.title||''))+'</small></div>'+
+      (st==='load'?'<span class="emload" aria-hidden="true">…</span>':
+      '<input class="emin" data-eid="'+escH(r.id)+'" value="'+escH(r.emoji||'')+'" maxlength="40" aria-label="Emoji comment for '+escH(r.who||'')+'"'+(done||st==='sending'?' disabled':'')+'>'+
+      (done?'<span class="emok" aria-label="Sent">✓</span>':
+        '<button class="emic" data-act="emo-re" data-eid="'+escH(r.id)+'" aria-label="Another emoji idea"'+(st==='sending'||E.sending?' disabled':'')+'>🔁</button>'+
+        '<button class="emic" data-act="emo-rm" data-eid="'+escH(r.id)+'" aria-label="Leave '+escH(r.who||'')+' out"'+(st==='sending'||E.sending?' disabled':'')+'>✕</button>'+
+        '<button class="emgo" data-act="emo-send" data-eid="'+escH(r.id)+'" aria-label="Send to '+escH(r.who||'')+'"'+(st==='sending'||E.sending?' disabled':'')+'>'+(st==='sending'?'…':st==='fail'?'↻':'➤')+'</button>'))+'</div>';
+  }).join('')+'</div>';
+  if(E.by&&E.rows.length) h+='<p class="mnote">Emojis by '+escH(E.by)+'.</p>';
+  var b=ov.querySelector('.msb'), keep=b.scrollTop; b.innerHTML=h; b.scrollTop=keep;
+  ov.querySelector('.msf').innerHTML=E.sending?'<button disabled>Sending… '+sent+' of '+(sent+left+E.rows.filter(function(r){return r.state==='sending';}).length)+'</button>'
+    :left?'<button class="emall'+(E.armed?' armed':'')+'" data-act="emo-all">'+(E.armed?'Send '+left+' emoji comment'+(left===1?'':'s')+'?':'😀 Send all '+left)+'</button>'
+    :'<button class="ghost" data-act="emo-close">'+(sent?'Done · '+sent+' sent':'Close')+'</button>';
+}
+function emoRow(id){ return EMO&&EMO.rows.filter(function(r){ return r.id===id; })[0]; }
+function emoSendOne(r,cb){
+  var text=String(r.emoji||'').trim();
+  if(!text){ toast('Add an emoji first'); return cb&&cb(false); }
+  r.state='sending'; emoRender();
+  send('comment',{id:r.id,text:text,emoji:'1'},function(ok,msg){
+    r.state=ok?'sent':'fail';
+    if(ok) document.querySelectorAll('.act[data-id="'+CSS.escape(r.id)+'"] .cc').forEach(function(cc){ cc.textContent=(+cc.textContent||0)+1; });
+    else toast('Not sent to '+(r.who||'them')+': '+(msg||'unknown error'));
+    emoRender(); if(cb) cb(ok);
+  });
+}
+function emoSendAll(){
+  var E=EMO, list=emoReady(); if(!list.length) return;
+  if(!E.armed){ E.armed=true; emoRender(); setTimeout(function(){ if(EMO===E&&E.armed&&!E.sending){ E.armed=false; emoRender(); } },4000); return; }
+  E.armed=false; E.sending=true; var okc=0, i=0;
+  (function next(){
+    if(i>=list.length){ E.sending=false; emoRender(); toast(okc===list.length?'😀 Emoji comments sent to '+okc:okc+' of '+list.length+' sent'); if(EMO===E&&document.getElementById('esheet').hidden) EMO=null; return; }
+    var r=list[i++]; if(r.state==='sent'||E.rows.indexOf(r)<0) return next();
+    emoSendOne(r,function(ok){ if(ok) okc++; setTimeout(next,350); });   // one at a time, a short gap between
+  })();
+}
+function emoAgain(r){
+  r.state='load'; emoRender();
+  send('emoji-ideas',{ids:r.id,avoid:r.emoji||''},function(ok,msg){
+    var d={}; try{ d=JSON.parse(msg); }catch(e){}
+    var it=ok&&d.items&&d.items[0];
+    if(it) r.emoji=it.emoji;
+    else if(!ok) toast(msg==='NEED_KEY'?'Emoji comments need an AI key':msg||'No new idea came back');
+    r.state='ready'; emoRender();
+  });
+}
+document.addEventListener('input',function(e){ if(e.target&&e.target.classList&&e.target.classList.contains('emin')){ var r=emoRow(e.target.dataset.eid); if(r) r.emoji=e.target.value; if(EMO&&EMO.armed){ EMO.armed=false; } } });
 function closeParty(){ var ov=document.getElementById('kov'); if(ov.hidden) return; ov.hidden=true; ov.classList.remove('fin'); lockScreen(false); updAll(); }
 document.addEventListener('click',function(e){ if(e.target.closest&&e.target.closest('#kov')) closeParty(); });
 function updAll(){
@@ -6142,7 +6325,7 @@ applyLook();
 // Opened with window.__aiOpen(); the Scriptable side pushes state with window.__aiState(state).
 var AIS=null, aiIsOpen=false, aiArmed=null, aiLoading={};
 var AI_PN={ anthropic:'Claude', openai:'OpenAI' };
-var AI_FEAT={"comments": "Comment ideas", "story": "Day’s story", "comic": "Comics", "post": "Titles & descriptions", "overlay": "Photo stats", "style": "Style learning", "test": "Connection tests", "other": "Other"};
+var AI_FEAT={"comments": "Comment ideas", "emoji": "Emoji comments", "story": "Day’s story", "comic": "Comics", "post": "Titles & descriptions", "overlay": "Photo stats", "style": "Style learning", "test": "Connection tests", "other": "Other"};
 var AI_JOBS=[];
 function aiSend(act,data){ send(act,data); }
 function aiEsc(t){ var d=document.createElement('div'); d.textContent=String(t==null?'':t); return d.innerHTML; }
@@ -6994,6 +7177,7 @@ function drawStoryPages(assets,style){
 function storyPhotoUrls(){ var urls=[]; STORY.paragraphs.forEach(function(x){ (x.photos||[]).forEach(function(u){ if(urls.length<9&&urls.indexOf(u)<0) urls.push(u); }); }); return urls; }
 // 💥 Comic first asks for the look; the last one picked is remembered
 var COMICSTYLE='${esc(settings.comicStyle || 'pop')}', COMICDRAW=${keyFor('openai') ? 'true' : 'false'}, COMICLOOK='pop';
+var EMOJIAI=${aiKey() ? 'true' : 'false'}, EMOJISHARE=${Number(cfg('emojiShare')) || 50};
 function comicPicker(btn){
   if(!STORY||btn.disabled) return;
   var f=btn.closest('.stf'), old=document.getElementById('cpick'); if(old){ old.remove(); return; }
@@ -7366,6 +7550,14 @@ document.addEventListener('click',function(e){
   var act=t.dataset.act;
   if(act==='toggle-comment') openComposer(t.closest('.act'));
   if(act==='kudo-all') kudoAll(t);
+  if(act==='emoji-open') emoOpen();
+  if(act==='emo-close') emoClose();
+  if(act==='emo-new'&&EMO&&!EMO.busy&&!EMO.sending) emoLoad();
+  if(act==='emo-share'&&EMO&&!EMO.busy&&!EMO.sending){ EMO.share=+t.dataset.v; EMOJISHARE=EMO.share; if(SET&&SET.cfg) SET.cfg.emojiShare=EMO.share; send('cfg',{k:'emojiShare',v:EMO.share}); emoLoad(); }
+  if(act==='emo-all'&&EMO&&!EMO.sending) emoSendAll();
+  if(act==='emo-send'&&EMO&&!EMO.sending){ var er=emoRow(t.dataset.eid); if(er&&er.state!=='sending'&&er.state!=='sent') emoSendOne(er); }
+  if(act==='emo-re'&&EMO&&!EMO.sending){ var eq=emoRow(t.dataset.eid); if(eq) emoAgain(eq); }
+  if(act==='emo-rm'&&EMO&&!EMO.sending){ EMO.rows=EMO.rows.filter(function(r){ return r.id!==t.dataset.eid; }); EMO.armed=false; emoRender(); }
   if(act==='upd-now') updNow(t);
   if(act==='upd-later') updLater();
   if(act==='upd-close'){ var uo=document.getElementById('upd'); if(uo) uo.remove(); }
