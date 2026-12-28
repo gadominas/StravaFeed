@@ -2,6 +2,21 @@
 
 All notable changes to Strava Daily Digest. Generated from `releases.json`; edit that file, not this one.
 
+## 1.50.0 (2026-12-28): Emojis, photo previews and staying logged in
+
+- 😀 **Emoji ideas for anyone**: In the comment sheet, 😀 Emoji picks six emoji-only comments made for that activity.
+- 📷 **Photos in Tiny**: See a friend's photo right on their line, and tap it to open them all full screen.
+- 🍪 **Keep me logged in**: Experimental: save Strava's login cookie once and get your login back when iOS drops it.
+
+**Changes**
+
+- 😀 Emoji next to ✨ Suggest comments: six emoji-only ideas for one activity, with or without your kudos; ↻ brings others, and what you've typed stays in front of the emoji
+- Tiny layout: a small photo preview with the number of photos, in place of the 📷 count; one tap opens them all full screen without unfolding the line
+- Settings › Account › Keep me logged in (experimental, off by default): paste Strava's login cookie, copied from a computer; it's kept in the iOS Keychain and put back when iOS closed Scriptable. Remove and Log out of Strava delete it
+- With a saved cookie, the app asks Strava every few hours whether it still works and keeps the renewed one when Strava sends it; the start-up log notes how long it lasts
+- Comments made only of emoji no longer count towards Learn my style, wherever you write them
+- New app tests 21 (Tiny photos) and 22 (emoji ideas), and more in 20 (staying logged in)
+
 ## 1.49.0 (2026-12-28): AI photo in one tap
 
 - 📸 **AI photo in one tap**: The 📸 on each of your activities goes straight to Photo with your stats.

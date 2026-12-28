@@ -3,6 +3,37 @@
   "script": "Strava Daily Digest.js",
   "releases": [
     {
+      "version": "1.50.0",
+      "date": "2026-12-28",
+      "title": "Emojis, photo previews and staying logged in",
+      "highlights": [
+        {
+          "icon": "😀",
+          "title": "Emoji ideas for anyone",
+          "text": "In the comment sheet, 😀 Emoji picks six emoji-only comments made for that activity."
+        },
+        {
+          "icon": "📷",
+          "title": "Photos in Tiny",
+          "text": "See a friend's photo right on their line, and tap it to open them all full screen."
+        },
+        {
+          "icon": "🍪",
+          "title": "Keep me logged in",
+          "text": "Experimental: save Strava's login cookie once and get your login back when iOS drops it."
+        }
+      ],
+      "changes": [
+        "😀 Emoji next to ✨ Suggest comments: six emoji-only ideas for one activity, with or without your kudos; ↻ brings others, and what you've typed stays in front of the emoji",
+        "Tiny layout: a small photo preview with the number of photos, in place of the 📷 count; one tap opens them all full screen without unfolding the line",
+        "Settings › Account › Keep me logged in (experimental, off by default): paste Strava's login cookie, copied from a computer; it's kept in the iOS Keychain and put back when iOS closed Scriptable. Remove and Log out of Strava delete it",
+        "With a saved cookie, the app asks Strava every few hours whether it still works and keeps the renewed one when Strava sends it; the start-up log notes how long it lasts",
+        "Comments made only of emoji no longer count towards Learn my style, wherever you write them",
+        "New app tests 21 (Tiny photos) and 22 (emoji ideas), and more in 20 (staying logged in)"
+      ],
+      "fixes": []
+    },
+    {
       "version": "1.49.0",
       "date": "2026-12-28",
       "title": "AI photo in one tap",
