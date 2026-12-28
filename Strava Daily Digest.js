@@ -153,7 +153,7 @@ const AI_INVITE = {
 };
 
 // This build's version. When releasing, bump it and add a matching entry to releases.json (see docs/RELEASING.md).
-const VERSION = '1.50.0';
+const VERSION = '1.50.1';
 const APP_ID = 'stravafeed';   // unique per app, never changes
 
 // ───────── Blueprints ─────────
@@ -589,6 +589,18 @@ async function main() {
       for (const p of people) if (touched.has(p.id)) await js(`window.__patchPerson(${JSON.stringify(p.id)}, ${JSON.stringify(personHtml(p))})`);
       await js(`window.__order(${JSON.stringify(people.map(p => p.id))})`);
       await js(`window.__patchSummary(${JSON.stringify(summaryText(people, dayActs.length))})`);
+      dropDeadPhotos(chunk, token, dayStart, dayEnd).catch(e => console.warn('Photo links: ' + e.message));   // in the background
+    }
+  }
+  async function dropDeadPhotos(ids, token, dayStart, dayEnd) {
+    for (let round = 0; round < 2 && ids.length; round++) {   // twice: another size of the same photo may take a dead one's place
+      const lost = await checkPhotos(ids.map(id => feed.get(id)).filter(Boolean));
+      if (!lost.length || token !== viewToken || closed) return;
+      lost.forEach(id => feed.update(id, a => { derive(a); if (details.has(id)) mergeDetails(a, details.get(id)); derive(a); }));
+      const people = groupByAthlete(feed.day(dayStart, dayEnd));
+      for (const p of people) if (p.acts.some(a => lost.includes(a.id))) await js(`window.__patchPerson(${JSON.stringify(p.id)}, ${JSON.stringify(personHtml(p))})`);
+      await js(`window.__order(${JSON.stringify(people.map(p => p.id))})`);
+      ids = lost;
     }
   }
 
@@ -692,6 +704,12 @@ async function main() {
       if (!usageOn()) msg = 'Turn on Share anonymous usage first.';
       else { track('usage_test'); const r = await flushUsage(); ok = !!(r && r.ok); msg = usageStatus() || 'Nothing was sent.'; }
       await js(`window.__done(${JSON.stringify(p.req)}, ${ok}, ${JSON.stringify(msg)})`);
+      return;
+    }
+    if (head === 'photo-dead') {   // the viewer couldn't open it, though others beside it did
+      const u = String(p.url || '');
+      if (/^https:\/\//.test(u)) { if (!deadPhotos.has(u)) startLog(`photos: the viewer couldn't open ${photoShape(u)}`); deadPhotos.add(u); if (p.id && feed.get(p.id)) feed.update(p.id, a => derive(a)); }
+      await js(`window.__done(${JSON.stringify(p.req)}, true, '')`);
       return;
     }
     if (head === 'style-stop') { styleStop = true; await js(`window.__done(${JSON.stringify(p.req)}, true, '')`); return; }
@@ -2693,7 +2711,7 @@ function mergeDetails(a, d) {
   if (d.insights && d.insights.length) a.insights = d.insights;
   if (d.photos && d.photos.length) {
     const byKey = new Map();
-    [...a.photos, ...d.photos].forEach(u => { const k = photoKey(u); if (!byKey.has(k)) byKey.set(k, u); });
+    [...a.photos, ...d.photos].filter(photoAlive).forEach(u => { const k = photoKey(u); if (!byKey.has(k)) byKey.set(k, u); });
     a.photos = [...byKey.values()].slice(0, 12);
   }
 }
@@ -2779,7 +2797,45 @@ function routeHtml(a, id) {
   return img || svg ? `<div class="route">${img}${svg}</div>` : '';
 }
 
+// ── Photo links that don't open ──
+// Strava's pages list picture addresses that lead nowhere. They're asked for once (headers only, in the background) and
+// left out everywhere: the counts, the viewer, the story and the AI. One counts as dead only when another picture on the
+// same server did open, so a bad connection never hides anyone's photos.
+const deadPhotos = new Set(), photoAsked = new Map(), photoHosts = new Set();
+const photoAlive = (u) => !deadPhotos.has(u);
+const photoHost = (u) => (/^https?:\/\/([^\/?#]+)/.exec(String(u)) || [])[1] || '';
+async function askPhoto(u) {
+  const r = new Request(u); r.method = 'HEAD'; r.timeoutInterval = 8;
+  try { await r.load(); } catch (e) {}   // no body to load: the answer's headers are what counts
+  const res = r.response || {}, code = res.statusCode, type = String(res.mimeType || '');
+  if (code === 200) return !type || /^image\/|octet-stream/i.test(type) ? { ok: true } : { ok: false, why: type };
+  return [400, 403, 404, 410].includes(code) ? { ok: false, why: code } : { ok: null };
+}
+// Returns the ids of the activities that lost a link.
+async function checkPhotos(acts) {
+  const todo = [...new Set(acts.flatMap(a => a.photos))].filter(u => !photoAsked.has(u));
+  for (let i = 0; i < todo.length; i += 6) {
+    await Promise.all(todo.slice(i, i + 6).map(async (u) => {
+      photoAsked.set(u, { ok: null });
+      const r = await askPhoto(u); if (r.ok === null) photoAsked.delete(u); else photoAsked.set(u, r);
+      if (r.ok) photoHosts.add(photoHost(u));
+    }));
+  }
+  const lost = [], notes = [];
+  for (const a of acts) {
+    const bad = a.photos.filter(u => { const r = photoAsked.get(u); return r && r.ok === false && photoHosts.has(photoHost(u)); });
+    if (!bad.length) continue;
+    bad.forEach(u => { if (!deadPhotos.has(u)) notes.push(`${photoAsked.get(u).why} ${photoShape(u)}`); deadPhotos.add(u); });
+    lost.push(a.id);
+  }
+  if (notes.length) startLog(`photos: ${notes.length} of ${todo.length} links don't open, left out: ${[...new Set(notes)].slice(0, 3).join(' | ')}`);
+  return lost;
+}
+// A link's shape for the log, without what identifies the photo
+const photoShape = (u) => String(u).replace(/\?.*$/, '?…').replace(/^(https?:\/\/[^\/]+)(.*)$/, (m, h, rest) => h + rest.replace(/[\w-]{12,}/g, (x) => '…' + ((/-\d+x\d+$/.exec(x) || [''])[0])));
+
 function derive(a) {
+  if (deadPhotos.size) a.photos = a.photos.filter(photoAlive);
   if (a.clock && a.clock.h === 0 && a.clock.m === 0) a.clock = null;
   const get = rx => (a.stats.find(s => rx.test(s.label)) || {}).value;
   a.km = parseDist(get(RX.dist));
@@ -3316,7 +3372,7 @@ function stravaLib() {
     SD.walk(o, (k, v) => {
       if (typeof v !== 'string' || !/^https?:\/\//.test(v)) return;
       if (!/\.(jpe?g|png|webp)(\?|$)/i.test(v)) return;
-      if (/pictures\/athletes|avatar|profile|mapbox|\/maps?\/|static|badge|logo|icon/i.test(v)) return;
+      if (/pictures\/athletes|avatar|profile|mapbox|\/maps?\/|static|badge|logo|icon|placeholder/i.test(v)) return;
       if (!/photo|cloudfront|media|image|large|thumb/i.test(k + ' ' + v)) return;
       const key = v.replace(/-\d+x\d+(?=\.\w+)/, '').replace(/\?.*$/, '');
       const m = v.match(/-(\d+)x(\d+)\./);
@@ -5266,6 +5322,8 @@ section.person .route{display:none}
 .lbs{flex:1;min-height:0;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;-webkit-overflow-scrolling:touch;touch-action:pan-x;overscroll-behavior-x:contain}
 .lbs::-webkit-scrollbar{display:none}
 .lbi{flex:0 0 100%;height:100%;display:grid;place-items:center;scroll-snap-align:center;scroll-snap-stop:always;padding:0 6px 150px;overflow:hidden}
+#lb .lbi.bad img{display:none}
+#lb .lbi.bad::after{content:'This photo didn’t load';color:#bbb;font-size:15px}
 .lbi img{max-width:100%;max-height:100%;object-fit:contain;border-radius:6px;transform-origin:center center;will-change:transform;-webkit-user-select:none;user-select:none;-webkit-user-drag:none;pointer-events:none}
 .lbbot{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px 0 calc(18px + env(safe-area-inset-bottom,0px));pointer-events:none;background:linear-gradient(transparent,rgba(0,0,0,.7))}
 .lbthumbs{pointer-events:auto;display:flex;gap:6px;max-width:100%;overflow-x:auto;padding:4px 16px;scrollbar-width:none;scroll-behavior:smooth}
@@ -7680,12 +7738,42 @@ function openPhotos(img,set){   // set: photos to swipe through instead of the o
   var imgs=set||[].slice.call(box.querySelectorAll('img[data-photo]'));
   var i=Math.max(0,imgs.indexOf(img)), lb=document.getElementById('lb'), sc=lb.querySelector('.lbs');
   sc.innerHTML='';
-  imgs.forEach(function(x){ var d=document.createElement('div'); d.className='lbi'; var im=document.createElement('img'); im.src=x.src; im.alt='Activity photo'; d.appendChild(im); sc.appendChild(d); });
+  var opened=0, bad=[];
+  // a link that doesn't open: left out as soon as another photo proves the connection works, else it says so
+  var settle=function(){ if(!opened) return; bad.splice(0).forEach(function(b){ if(b.d.parentNode===sc) lbDrop(b.d); photoGone(b.src,b.id); }); };
+  imgs.forEach(function(x){
+    var d=document.createElement('div'); d.className='lbi'; var im=document.createElement('img'), art=x.closest('.act');
+    im.onload=function(){ opened++; settle(); };
+    im.onerror=function(){ d.classList.add('bad'); bad.push({d:d,src:x.src,id:art?art.dataset.id:''}); settle(); };
+    im.alt='Activity photo'; im.src=x.src; d.appendChild(im); sc.appendChild(d);
+  });
   Z.img=null; Z.s=1; Z.x=0; Z.y=0; lb.classList.remove('zoomed'); sc.style.overflowX='';
   var strip=lb.querySelector('.lbthumbs'); strip.innerHTML='';
   if(imgs.length>1) imgs.forEach(function(x,k){ var b=document.createElement('button'); b.dataset.lbi=k; b.setAttribute('aria-label','Photo '+(k+1)); var im=document.createElement('img'); im.src=x.src; im.alt=''; b.appendChild(im); strip.appendChild(b); });
   lbN=imgs.length; lb.hidden=false; document.body.style.overflow='hidden';
   sc.scrollLeft=i*sc.clientWidth; requestAnimationFrame(function(){ sc.scrollLeft=i*sc.clientWidth; lbCount(); });
+}
+function lbDrop(d){
+  var lb=document.getElementById('lb'), sc=lb.querySelector('.lbs'), strip=lb.querySelector('.lbthumbs'), cur=lbIndex(), k=[].indexOf.call(sc.children,d);
+  if(k<0||lbN<2) return;
+  sc.removeChild(d); if(strip.children[k]) strip.removeChild(strip.children[k]);
+  lbN--; if(lbN<2) strip.innerHTML='';
+  [].forEach.call(strip.children,function(b,i){ b.dataset.lbi=i; b.setAttribute('aria-label','Photo '+(i+1)); });
+  sc.scrollLeft=Math.min(lbN-1,k<cur?cur-1:cur)*sc.clientWidth; lbCount();
+}
+// The same photo elsewhere on the page, and the number on the Tiny preview
+function photoGone(src,id){
+  [].forEach.call(document.querySelectorAll('img[data-photo]'),function(im){
+    if(im.src!==src) return;
+    var sec=im.closest('section.person'); im.remove(); if(!sec) return;
+    var b=sec.querySelector('.tph'), left=sec.querySelectorAll('.tacts img[data-photo]'); if(!b) return;
+    if(!left.length) return b.remove();
+    var n=b.querySelector('i'), th=b.querySelector('img');
+    if(n){ if(left.length>1) n.textContent=left.length; else n.remove(); }
+    if(!th||th.src===src){ if(th) th.remove(); th=document.createElement('img'); th.alt=''; th.src=left[0].src; b.insertBefore(th,b.firstChild); }
+    b.setAttribute('aria-label','See '+(left.length===1?'the photo':left.length+' photos'));
+  });
+  send('photo-dead',{url:src,id:id||''});
 }
 function closePhotos(){ zReset(false); Z.img=null; document.getElementById('lb').hidden=true; document.body.style.overflow=''; }
 // ── photo zoom: pinch, double-tap, and drag while zoomed ──

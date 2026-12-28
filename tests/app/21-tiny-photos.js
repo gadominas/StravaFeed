@@ -1,5 +1,6 @@
 // 21. 📷 Photos in the Tiny layout: whoever has photos gets a small preview above the ⌄; one tap opens all of that
 //     person's photos full screen, without unfolding the line. Nobody else has one, and nothing on the line overlaps.
+//     A link that doesn't open is left out of the number and the viewer; when none opens, nothing is hidden.
 'use strict';
 const { fakeAI } = require('../lib/fake-ai');
 
@@ -32,4 +33,44 @@ module.exports = { n: 21, title: 'Photo previews in Tiny', run: async (browser, 
   const e2 = await opened(browser, { ai: fakeAI(), density: 'comfortable' }, 'comfortable');
   check(!(await has(e2, '.tph')), 'the other layouts show the photos themselves, so no preview there');
   await e2.close();
+
+  // a link that doesn't open (Ines's third photo)
+  const DEAD = /photos\/lake-i3\.jpg/, no = (status) => ({ status, body: 'no', contentType: 'application/xml' });
+  const log = (emu) => String([...emu.files.entries()].filter(([k]) => /log/i.test(k)).map(([, v]) => v).join('\n'));
+  const line = (emu) => pg(emu).evaluate(() => { const s = [...document.querySelectorAll('section.person')].find((x) => /Ines/.test(x.querySelector('.pn b').textContent)); s.id = 'ines'; const i = s.querySelector('.tph i'); return { badge: i ? +i.textContent : 0, photos: s.querySelectorAll('.tacts img[data-photo]').length }; });
+  const slides = (emu) => pg(emu).evaluate(() => ({ shown: [...document.querySelectorAll('#lb .lbi img')].filter((i) => i.naturalWidth > 0).length, all: document.querySelectorAll('#lb .lbi').length, thumbs: document.querySelectorAll('#lb .lbthumbs button').length, count: document.getElementById('lbc').textContent }));
+  {
+    console.log('  · a link that doesn\'t open, found in the background');
+    const e = await opened(browser, { ai: fakeAI(), density: 'tiny', routes: [{ match: DEAD, respond: no(403) }] }, 'dead link');
+    check(await until(async () => { const l = await line(e); return l.badge === 2 && l.photos === 2; }, 20000), 'the number drops from 3 to 2');
+    const heads = e.requests.filter((r) => /\/photos\//.test(r.url) && r.method === 'HEAD').map((r) => r.url);
+    check(heads.length > 0 && new Set(heads).size === heads.length, `each link is asked for once, headers only (${heads.length})`);
+    check(/photos: 1 of \d+ links don't open, left out: 403 https:\/\/media/.test(log(e)), 'the log notes it');
+    await line(e); await tap(e, '#ines .tph'); await until(async () => (await slides(e)).shown === 2, 5000);
+    const s = await slides(e);
+    check(s.all === 2 && s.shown === 2 && s.thumbs === 2 && s.count === '1 / 2', 'the viewer has just the two that open');
+    noErrors(e); await e.close();
+  }
+  {
+    console.log('  · one only the viewer finds');
+    const e = await opened(browser, { ai: fakeAI(), density: 'tiny', routes: [{ match: (url, req) => DEAD.test(url), respond: (req) => no(req.method === 'HEAD' ? 503 : 404) }] }, 'viewer');
+    await sleep(4000);
+    check((await line(e)).badge === 3, 'an unclear answer hides nothing');
+    await tap(e, '#ines .tph');
+    check(await until(async () => { const s = await slides(e); return s.all === 2 && s.shown === 2 && s.thumbs === 2 && s.count === '1 / 2'; }, 6000), 'the broken one leaves the viewer, its thumbnail and the count');
+    await tap(e, '#lb .lbthumbs button >> nth=1');
+    check(await until(async () => (await slides(e)).count === '2 / 2', 4000), 'the thumbnails still lead to the right photo');
+    await tap(e, '#lb [data-act="lb-close"]');
+    check((await line(e)).badge === 2, 'and the preview\'s number follows');
+    noErrors(e); await e.close();
+  }
+  {
+    console.log('  · no photo opens (a bad connection)');
+    const e = await opened(browser, { ai: fakeAI(), density: 'tiny', routes: [{ match: /\/photos\/\w+-\w+\.jpg/, respond: no(404) }] }, 'offline');
+    await sleep(4000);
+    check((await line(e)).badge === 3, 'nobody\'s photos are hidden');
+    await tap(e, '#ines .tph'); await sleep(1200);
+    check((await slides(e)).all === 3 && await pg(e).evaluate(() => [...document.querySelectorAll('#lb .lbi')].every((d) => /didn’t load/.test(getComputedStyle(d, '::after').content) && getComputedStyle(d.querySelector('img')).display === 'none')), 'the viewer says the photo didn\'t load, instead of a broken picture');
+    await e.close();
+  }
 } };

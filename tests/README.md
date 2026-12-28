@@ -64,7 +64,7 @@ against a pretend strava.com whose session can end and start again, and checks w
 
 20. **Staying logged in** (`20-staying-logged-in.js`): “Remember me” is ticked on Strava's login page and sent with the login, the typed email is kept and filled in on the next login page, and the start-up log notes the ended session, the new login and a still-working one, and why a login ended (iOS closed Scriptable, Strava ended it, or the last login wasn't finished). 🍪 A login cookie saved in Settings is put back when iOS dropped the login, taken out when Strava refuses it, forgotten on Remove and on logging out, and never in the log, a file, the page or an address.
 
-21. **Photo previews in Tiny** (`21-tiny-photos.js`): exactly the people with photos have a preview, it covers nothing else on the line, and one tap opens all their photos while the line stays folded.
+21. **Photo previews in Tiny** (`21-tiny-photos.js`): exactly the people with photos have a preview, it covers nothing else on the line, and one tap opens all their photos while the line stays folded. A link that doesn't open is left out of the number and the viewer; when none opens, nothing is hidden and the viewer says so.
 
 22. **Emoji ideas in the comment sheet** (`22-emoji-ideas.js`): six emoji-only ideas, also for someone who has your kudos; letters and repeats dropped; ↻ brings others; your own words stay in front; a failed ↻ keeps the ideas; emoji comments don't teach your style.
 
