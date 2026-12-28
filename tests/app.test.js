@@ -175,7 +175,7 @@ const SECTIONS = [
       const out = []; let n = h.nextElementSibling;
       while (n && n.matches('section.person')) {
         out.push({ name: (n.querySelector('.pn b') || {}).textContent, rank: +n.dataset.rank, t: +n.dataset.t,
-          early: !!n.querySelector('.avtag'), photos: !!n.querySelector('[data-photo]') || /📷/.test((n.querySelector('.ind') || {}).textContent || '') });
+          early: !!n.querySelector('.avtag'), photos: !!n.querySelector('[data-photo]') });
         n = n.nextElementSibling;
       }
       return { title: h.firstChild.textContent, people: out };

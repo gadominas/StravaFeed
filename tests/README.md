@@ -62,7 +62,11 @@ against a pretend strava.com whose session can end and start again, and checks w
 
 19. **Emoji comments** (`19-emoji-comments.js`): the 😀 button picks 50% of the people waiting for your kudos (never anyone who has them), one AI request, emoji only (letters dropped, a missing one filled in), edit, 🔁 a different idea, ✕ leave out, ➤ send one, Send all (two taps) one by one with a refused one marked, 100% kept for next time, no AI key asks nothing.
 
-20. **Staying logged in** (`20-staying-logged-in.js`): “Remember me” is ticked on Strava's login page and sent with the login, the typed email is kept and filled in on the next login page, and the start-up log notes the ended session, the new login and a still-working one, and why a login ended (iOS closed Scriptable, Strava ended it, or the last login wasn't finished).
+20. **Staying logged in** (`20-staying-logged-in.js`): “Remember me” is ticked on Strava's login page and sent with the login, the typed email is kept and filled in on the next login page, and the start-up log notes the ended session, the new login and a still-working one, and why a login ended (iOS closed Scriptable, Strava ended it, or the last login wasn't finished). 🍪 A login cookie saved in Settings is put back when iOS dropped the login, taken out when Strava refuses it, forgotten on Remove and on logging out, and never in the log, a file, the page or an address.
+
+21. **Photo previews in Tiny** (`21-tiny-photos.js`): exactly the people with photos have a preview, it covers nothing else on the line, and one tap opens all their photos while the line stays folded.
+
+22. **Emoji ideas in the comment sheet** (`22-emoji-ideas.js`): six emoji-only ideas, also for someone who has your kudos; letters and repeats dropped; ↻ brings others; your own words stay in front; a failed ↻ keeps the ideas; emoji comments don't teach your style.
 
 Sections 0 to 7 are in `app.test.js`; 8 and up are one file each in `tests/app/` (`{ n, title, run(browser, H) }`).
 They share `tests/lib/`:

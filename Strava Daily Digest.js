@@ -153,7 +153,7 @@ const AI_INVITE = {
 };
 
 // This build's version. When releasing, bump it and add a matching entry to releases.json (see docs/RELEASING.md).
-const VERSION = '1.49.0';
+const VERSION = '1.50.0';
 const APP_ID = 'stravafeed';   // unique per app, never changes
 
 // ───────── Blueprints ─────────
@@ -239,6 +239,90 @@ const LOGIN_HELPER = (email) => `(function () {
   }
   return JSON.stringify(out);
 })()`;
+// ── 🍪 Login cookie (experimental, off until you paste one) ──
+// Strava's login is a session cookie, which iOS drops when it closes Scriptable, and which no page or script may read
+// (HttpOnly). So you paste it once, copied from a computer: it's kept in the Keychain and put back into strava.com's own
+// cookies when it's gone. It gives full access to the account: never in settings, the page, the log or a bridge URL.
+const KC_COOKIE = 'strava-digest-login-cookie', LOGIN_COOKIE = '_strava4_session';
+const savedCookie = () => { try { return Keychain.contains(KC_COOKIE) ? Keychain.get(KC_COOKIE) : ''; } catch (e) { return ''; } };
+// What was pasted: the value alone, name=value, or a whole Cookie header. '' when it isn't Strava's login cookie.
+function cookieFrom(text) {
+  const t = String(text || '').trim(), m = /(?:^|[;\s])_strava4_session=([^;\s]+)/.exec(t);
+  const v = (m ? m[1] : t).replace(/^"|"$/g, '');
+  if (!m && /^\w+=[^=]/.test(v)) return '';   // another cookie's name=value
+  return /^[\w%.~+\/=:|-]{16,4096}$/.test(v) && !/^eyJ/.test(v) ? v : '';   // eyJ…: the old strava_remember_token
+}
+const COOKIE_SET = (v, onlyIfGone) => `(function () {
+  if (!/(^|\\.)strava\\.com$/.test(location.hostname)) return 'away';
+  if (${!!onlyIfGone} && /(^|; )sd_alive=1/.test(document.cookie)) return 'kept';
+  document.cookie = '${LOGIN_COOKIE}=' + ${JSON.stringify(v)} + '; domain=.strava.com; path=/; secure; samesite=lax';
+  return document.cookie.indexOf('${LOGIN_COOKIE}=' + ${JSON.stringify(v)}) >= 0 ? 'set' : 'blocked';
+})()`;
+const COOKIE_DROP = `(function () { ['; domain=.strava.com', ''].forEach(function (d) { document.cookie = '${LOGIN_COOKIE}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure' + d; }); return 'ok'; })()`;
+// first: before anything is asked of Strava (an empty page on its address), because its answer to a logged-out request
+// brings an empty login cookie that a script can't replace. Returns 'set', 'kept', 'blocked', … or '' without a cookie.
+async function restoreLogin(sv, first) {
+  const v = savedCookie(); if (!v) return '';
+  const limit = (p) => Promise.race([p, pause(5000).then(() => { throw new Error('slow'); })]);
+  try {
+    if (first) await limit(sv.loadHTML('<!doctype html><html><head><title>Strava</title></head><body></body></html>', STRAVA + '/'));
+    return String(await limit(sv.evaluateJavaScript(COOKIE_SET(v, first), false)));
+  } catch (e) { return 'failed'; }
+}
+// Asks Strava, outside the web view, whether a cookie is a login: { ok: true, value (renewed, if Strava sent one) },
+// { ok: false }, or { ok: null } when it can't tell (offline, an unexpected answer).
+async function checkCookie(v) {
+  const r = new Request(STRAVA + '/settings/profile');
+  r.headers = { 'Cookie': `${LOGIN_COOKIE}=${v}`, 'User-Agent': DESKTOP_UA, 'Accept': 'text/html' };
+  r.timeoutInterval = 15;
+  let out = false; const LOGIN = /\/(login|session|register|signup)/i;
+  r.onRedirect = (n) => { if (LOGIN.test((n && n.url) || '')) { out = true; return null; } return n; };
+  try {
+    const html = String(await r.loadString()), res = r.response || {};
+    if (out || res.statusCode === 401 || LOGIN.test(res.url || '')) return { ok: false };
+    if (res.statusCode !== 200 || !/currentAthlete|\/athletes\/\d+|\/logout/.test(html)) return { ok: null };
+    const c = (Array.isArray(res.cookies) ? res.cookies : []).filter(x => x && x.name === LOGIN_COOKIE)[0];
+    return { ok: true, value: c ? cookieFrom(c.value) : '' };
+  } catch (e) { return { ok: out ? false : null }; }
+}
+// Every few hours, once the digest is up: does the saved cookie still work? Keeps the renewed one when Strava sends it.
+async function renewCookie(force) {
+  const v = savedCookie(), was = sessionInfo();
+  if (!v || (!force && Date.now() - (was.cookieAskedAt || 0) < 6 * 3600e3)) return null;
+  const r = await checkCookie(v);
+  if (savedCookie() !== v) return r;   // replaced or removed meanwhile
+  const renewed = !!(r.ok && r.value && r.value !== v);
+  if (renewed) Keychain.set(KC_COOKIE, r.value);
+  sessionSave(Object.assign({ cookieAskedAt: Date.now() }, r.ok ? { cookieOkAt: Date.now(), cookieBadAt: 0 } : {}));
+  startLog(`session: saved login cookie (${agoText(was.cookieAt)}): ${r.ok ? 'Strava accepts it' + (renewed ? ', renewed' : '') : r.ok === false ? "Strava didn't accept it when asked" : "couldn't check it"}`);
+  return r;
+}
+function forgetCookie() {
+  try { if (Keychain.contains(KC_COOKIE)) Keychain.remove(KC_COOKIE); } catch (e) {}
+  sessionSave({ cookieAt: 0, cookieOkAt: 0, cookieBadAt: 0, cookieAskedAt: 0 });
+}
+async function askCookie() {
+  const al = new Alert();
+  al.title = 'Strava login cookie';
+  al.message = `Paste the value of ${LOGIN_COOKIE}, copied from strava.com on a computer.\n\nIt gives full access to your Strava account. It's stored in the iOS Keychain on this device and sent only to Strava.`;
+  al.addSecureTextField(LOGIN_COOKIE, '');
+  al.addAction('Save cookie');
+  al.addCancelAction('Cancel');
+  if (await al.present() !== 0) return { ok: true, msg: '' };
+  const v = cookieFrom(al.textFieldValue(0));
+  if (!v) return { ok: false, msg: `That isn't Strava's ${LOGIN_COOKIE} cookie` };
+  Keychain.set(KC_COOKIE, v);
+  sessionSave({ cookieAt: Date.now(), cookieOkAt: 0, cookieBadAt: 0, cookieAskedAt: 0 });
+  const r = (await renewCookie(true)) || {};
+  return { ok: true, msg: r.ok ? 'Saved. Strava accepts it' : r.ok === false ? "Saved, but Strava didn't accept it just now" : "Saved. Couldn't check it with Strava yet" };
+}
+// For Settings: the last four characters at most
+function cookieState() {
+  const v = savedCookie(), i = sessionInfo();
+  if (!v) return { saved: false, text: '' };
+  const bad = (i.cookieBadAt || 0) > (i.cookieOkAt || 0);
+  return { saved: true, bad, text: `Saved ${agoText(i.cookieAt)}, ends in …${v.slice(-4)}. ` + (bad ? 'Strava no longer accepts it: paste a new one.' : i.cookieOkAt ? `Strava last accepted it ${agoText(i.cookieOkAt)}.` : 'Strava hasn\'t confirmed it yet.') };
+}
 // 1.9.x and earlier kept settings and remembered picks in these Keychain entries; moved to settings.json on first run.
 const KC_AI_LANG = 'strava-digest-ai-lang';
 const KC_AI_MODE = 'strava-digest-ai-mode';
@@ -373,25 +457,41 @@ async function main() {
   }
 
   async function startSession() {
+    let restored = await restoreLogin(sv, true);   // 🍪 iOS dropped the login: put the saved cookie back
+    if (restored && restored !== 'kept') startLog(`session: saved login cookie ${restored === 'set' ? 'put back' : 'not put back (' + restored + ')'}`);
     await sv.loadURL(`${STRAVA}/robots.txt`);
     const probe = await sessionProbe(), was = sessionInfo();
     // Fast path: remembered athlete id + one feed request (also proves we're logged in).
     let me = athleteId() || (Keychain.contains(KC_ATHLETE) ? Keychain.get(KC_ATHLETE) : null);
     let first = me ? await firstPage(me) : null;
     if (first) {
-      startLog(`session: still logged in, logged in ${agoText(was.loginAt)}${markerNote(probe, was)}`);
-      sessionSave({ okAt: Date.now(), probed: 1 });
+      startLog(`session: still logged in, logged in ${agoText(was.loginAt)}${restored === 'set' ? ', with your saved cookie' : ''}${markerNote(probe, was)}`);
+      sessionSave(Object.assign({ okAt: Date.now(), probed: 1 }, restored === 'set' ? { cookieOkAt: Date.now(), cookieBadAt: 0 } : {}));
       return { me, first };
     }
 
     status('Checking your Strava login');
-    if (!(await authInfo(sx)).loggedIn) {
+    let auth = await authInfo(sx);
+    if (!auth.loggedIn && savedCookie() && restored !== 'set') {   // the web view still had its cookies, but not a login
+      restored = await restoreLogin(sv, false);
+      if (restored === 'set') auth = await authInfo(sx);
+      startLog(`session: saved login cookie ${restored === 'set' ? 'put back' : 'not put back (' + restored + '): close Scriptable completely and open it again'}`);
+    }
+    if (restored === 'set') {
+      if (auth.loggedIn) sessionSave({ okAt: Date.now(), probed: 1, cookieOkAt: Date.now(), cookieBadAt: 0 });
+      else if ((auth.probes || []).some(x => /→ (200|401) /.test(x))) {   // Strava answered, and it's no login: take it out, so it can't get in the way of the next one
+        sessionSave({ cookieBadAt: Date.now() });
+        startLog(`session: Strava no longer accepts the saved login cookie (saved ${agoText(was.cookieAt)}, last accepted ${agoText(was.cookieOkAt)})`);
+        try { await Promise.race([sv.evaluateJavaScript(COOKIE_DROP, false), pause(3000)]); } catch (e) {}
+      }
+    }
+    if (!auth.loggedIn) {
       startLog('not logged in to Strava: login page shown');
       startLog(`session: logged out; logged in ${agoText(was.loginAt)}, last seen logged in ${agoText(was.okAt)}${markerNote(probe, was)}`);
       const why = endedBy(probe, was);
       if (why) startLog('session: why: ' + ENDED[why]);
       sessionSave({ outAt: Date.now(), probed: 1 });
-      await ui.loadHTML(page(`<div class="center"><h1>Log in to Strava</h1><p>Use email and password or the emailed code. Google sign-in usually doesn't work here.<br>The digest opens by itself once you're logged in.</p>${why === 'ios' ? '<p id="whyout" class="muted"><small>You were logged out because iOS closed Scriptable in the background. Strava ends its login when that happens.</small></p>' : ''}<br><button data-act="login">Log in to Strava</button></div>`));
+      await ui.loadHTML(page(`<div class="center"><h1>Log in to Strava</h1><p>Use email and password or the emailed code. Google sign-in usually doesn't work here.<br>The digest opens by itself once you're logged in.</p>${why === 'ios' ? '<p id="whyout" class="muted"><small>You were logged out because iOS closed Scriptable in the background. Strava ends its login when that happens.</small></p>' : ''}${cookieState().bad ? '<p id="cookiebad" class="muted"><small>Strava no longer accepts your saved login cookie. Once you\'re in, paste a new one in Settings › Account.</small></p>' : ''}<br><button data-act="login">Log in to Strava</button></div>`));
       loginNote = '';
       while (!closed && !(await authInfo(sx)).loggedIn) { await loginHelper(); await sleep(2500); }
       if (closed) return null;
@@ -576,6 +676,12 @@ async function main() {
       if (u) { pendingUpdate = u; offerUpdate(); }
       return;
     }
+    if (head === 'login-cookie' || head === 'login-cookie-remove') {   // 🍪 typed into a native secure prompt; the page only learns how it went
+      let r = { ok: true, msg: 'Removed' };
+      if (head === 'login-cookie') r = await askCookie(); else forgetCookie();
+      await js(`window.__done(${JSON.stringify(p.req)}, true, ${JSON.stringify(JSON.stringify({ msg: r.msg, state: settingsState() }))})`);
+      return;
+    }
     if (head === 'retry') { await boot(); return; }
     if (!feed) return;
     if (head === 'refresh') { await showDay(true); return; }
@@ -655,7 +761,7 @@ async function main() {
         const r = await postComment(sx, String(p.id), String(p.text || ''));
         ok = !!r.ok; msg = r.error || '';
         if (r.via) console.log('Comment sent via ' + r.via);
-        if (ok) { feed.update(p.id, a => { a.comments++; }); if (p.emoji === '1') track('emoji_comment_posted'); else { rememberSent(String(p.text || '').trim()); track('comment_posted'); } }   // emoji comments don't teach your style
+        if (ok) { feed.update(p.id, a => { a.comments++; }); if (p.emoji === '1' || !String(p.text || '').replace(EMOJI_RX, '').trim()) track('emoji_comment_posted'); else { rememberSent(String(p.text || '').trim()); track('comment_posted'); } }   // emoji comments don't teach your style
       } else if (head === 'emoji-ideas') {
         // 😀 Emoji comments: the page picked the people (a random share of those waiting for your kudos)
         if (!aiKey()) msg = 'NEED_KEY';
@@ -667,6 +773,15 @@ async function main() {
           ok = true;
           msg = JSON.stringify({ by: PROVIDERS[aiSettings.aiProvider], items: acts.map(a => ({ id: String(a.id), who: a.athleteName || '', title: a.name || '', sport: emoji(a.type), emoji: em[a.id].emoji, ai: em[a.id].ai })) });
           track('emoji_ideas', { asked: String(p.ids || '').split(',').filter(Boolean).length, got: acts.length, provider: aiSettings.aiProvider });
+        }
+      } else if (head === 'emoji-options') {
+        const a = feed.get(p.id);
+        if (!a) msg = 'Activity not found.';
+        else if (!aiKey()) msg = 'NEED_KEY';
+        else {
+          const r = await aiEmojiIdeas(a, String(feed.me() || ''), String(p.avoid || '').split(' ').map(x => emojiOnly(x)).filter(Boolean).slice(0, 24));
+          ok = true; msg = JSON.stringify(r);
+          track('emoji_ideas', { asked: 1, got: r.comments.length, provider: aiSettings.aiProvider });
         }
       } else if (head === 'suggest') {
         const a = feed.get(p.id);
@@ -845,7 +960,9 @@ async function main() {
     catch (e) { r.tries.push(String(e.message || e)); }
     startLog(`log out: ${r.loggedOut ? 'signed out' : 'still signed in'} (${(r.tries || []).join(', ')})`);
     if (r.loggedOut) sessionSave({ loginAt: 0, okAt: 0, outAt: 0, probed: 0 });   // you logged out: the next session note starts fresh
-    // forget the account whatever Strava answered: its id, its cached activities, and the widget's names
+    forgetCookie();
+    try { await Promise.race([sv.evaluateJavaScript(COOKIE_DROP, false), pause(3000)]); } catch (e) {}   // the one put back goes too
+    // forget the account whatever Strava answered: its saved login cookie, its id, its cached activities, and the widget's names
     if (Keychain.contains(KC_ATHLETE)) Keychain.remove(KC_ATHLETE);
     if (settings.cfg && settings.cfg.athleteId) { delete settings.cfg.athleteId; saveSettings(); }
     try { const p = wPath('widget.json'); if (wfm.fileExists(p)) wfm.remove(p); } catch (e) {}
@@ -868,6 +985,7 @@ async function main() {
       feed = makeFeed(sx, session.me, session.first);
       await count(feed.scan().entries);
       await showDay(false, true);
+      renewCookie().catch(() => {});
     } catch (e) {
       startLog('feed failed: ' + (e.message || e));
       await ui.loadHTML(page(`<div class="center">${esc(e.message || e)}<br><br><button class="ghost" data-act="retry">Try again</button></div>`));
@@ -1780,12 +1898,14 @@ function readComments(text) {
 // The AI picks the emoji from each activity (sport, time of day, weather, distance, climbing, PRs, photos, title); you
 // review and edit the queue, then send one by one or all at once. Only activities without your kudos (and without a
 // comment from you) are ever in it.
+const EMOJI_FIT = 'Make each one fit that one activity: the sport (🏃 🚴 🏊 🥾 🧗 🏋️ ⛷️ 🧘), the time of day (🌅 early start, 🌙 late, ☕ morning), the weather (🌧️ ❄️ 🥶 🥵 💨 ☀️), a long distance or big climbing (🏔️ ⛰️ 💪), a PR or race (🏅 🏆 ⚡), what the photos show, and the title or description.';
+const EMOJI_KIND = 'Friendly only: nothing about pace, body or looks, no mocking emoji (🐌 🐢 💀 🤡), nothing rude or suggestive. A short or slow activity still gets warm credit.';
 const EMOJI_PROMPT = [
   'You react to friends\' Strava activities with emoji-only comments, as the user, as if typed quickly on a phone.',
   'For every activity in the list write one comment made only of emoji: 1 to 4 emoji, no letters, no numbers, no punctuation.',
-  'Make each one fit that one activity: the sport (🏃 🚴 🏊 🥾 🧗 🏋️ ⛷️ 🧘), the time of day (🌅 early start, 🌙 late, ☕ morning), the weather (🌧️ ❄️ 🥶 🥵 💨 ☀️), a long distance or big climbing (🏔️ ⛰️ 💪), a PR or race (🏅 🏆 ⚡), what the photos show, and the title or description.',
+  EMOJI_FIT,
   'Vary them across the list: no two the same, not all starting with the same emoji, and 👏, 🔥 or 💪 in only a few of them.',
-  'Friendly only: nothing about pace, body or looks, no mocking emoji (🐌 🐢 💀 🤡), nothing rude or suggestive. A short or slow activity still gets warm credit.',
+  EMOJI_KIND,
   'When an activity has previous_suggestion, the user wants a different idea: write a clearly different one.',
   'Reply with JSON only, no other text: an object with every id given as a key and its emoji comment as the value, {"123": "🌅🏃‍♂️💪", …}.',
 ].join('\n');
@@ -1817,6 +1937,26 @@ async function aiEmojis(acts, me = '', avoid = '') {
     part.forEach((a, k) => { const e = emojiOnly(map[String(a.id)]); out[a.id] = e ? { emoji: e, ai: true } : { emoji: emojiFallback(a, i + k), ai: false }; });
   }
   return out;
+}
+
+// 😀 In the comment sheet: several emoji-only ideas for one activity, whether or not it has your kudos
+const EMOJI_IDEAS = 6;
+async function aiEmojiIdeas(a, me = '', avoid = []) {
+  const provider = aiSettings.aiProvider, f = activityFacts(a, me);
+  delete f.comments; delete f.description_emojis;
+  f.description = a.description ? a.description.slice(0, 300) : null;
+  const system = [
+    'You react to a friend\'s Strava activity with emoji-only comments, as the user, as if typed quickly on a phone.',
+    `Write ${EMOJI_IDEAS} options for this one activity. Each is made only of emoji: 1 to 4 emoji, no letters, no numbers, no punctuation.`,
+    EMOJI_FIT, EMOJI_KIND,
+    'Make the options clearly different: one about the sport, one about the conditions or the time of day, one that simply cheers, one playful, and so on, each fitting this activity.',
+    ...(avoid.length ? [`The user has seen these and wants others: ${avoid.join('  ')}`] : []),
+    `Reply with JSON only, no other text: an array of exactly ${EMOJI_IDEAS} strings, ["🌅🏃", …].`,
+  ].join('\n');
+  const text = await aiCall(system, JSON.stringify(f), 600, 'emoji', provider);
+  const list = readComments(text).map(x => emojiOnly(x)).filter((x, i, all) => x && all.indexOf(x) === i && !avoid.includes(x)).slice(0, EMOJI_IDEAS);
+  if (!list.length) throw new Error('No emojis came back. Try again.');
+  return { comments: list, by: PROVIDERS[provider] };
 }
 
 async function aiComments(a, system, images = [], extra = {}, me = '') {
@@ -2362,6 +2502,7 @@ function settingsState() {
     langs: DIGEST.AI.LANGUAGES, modes: DIGEST.AI.MODES.map(m => ({ key: m.key, label: m.label })),
     defaultRules: DEFAULT_COMMENT_RULES, defaultStoryRules: DEFAULT_STORY_RULES, defaultPostRules: DEFAULT_POST_RULES, defaultOverlayRules: DEFAULT_OVERLAY_RULES, storyTweaks: STORY_TWEAKS, styleProfile: settings.styleProfile || "", styleMeta: settings.styleMeta || null,
     usageAvailable: usageAvailable(), usageStatus: usageStatus(),
+    loginCookie: cookieState(),
   };
 }
 
@@ -3031,6 +3172,7 @@ async function runWidget() {
 // summary without showing the digest, e.g. from a Shortcuts automation that runs Scriptable in-app.
 async function refreshOnly() {
   const sv = new WebView(); const sx = makeSx(sv);
+  await restoreLogin(sv, true);
   await sv.loadURL(`${STRAVA}/robots.txt`);
   const me = athleteId() || (Keychain.contains(KC_ATHLETE) ? Keychain.get(KC_ATHLETE) : null);
   if (!me) throw new Error('Open the digest once first so it can log in.');
@@ -4130,13 +4272,12 @@ function actIndicators(a) {
 // The same, totalled for one athlete's day (Tiny layout).
 function personIndicators(p) {
   const out = [], ach = p.acts.reduce((n, a) => n + Math.max(a.ach.total || 0, a.ach.prs || 0), 0);
-  const prs = p.acts.some(a => a.ach.prs), pics = p.acts.reduce((n, a) => n + a.photos.length, 0);
+  const prs = p.acts.some(a => a.ach.prs);   // photos have their own preview button (tinyPhotos)
   if (p.total) out.push(`<span class="ic">📏 ${esc(p.total)}</span>`);
   else { const t = (p.primary.stats || []).find(x => RX.time.test(x.label)); if (t) out.push(`<span class="ic">⏱ ${esc(t.value)}</span>`); }
   const pace = (p.primary.stats || []).find(x => RX.pace.test(x.label));
   if (pace) out.push(`<span class="ic" title="${esc(pace.value)}">👟 ${esc(String(pace.value).replace(/\s*\/\s*\w+$/, ''))}</span>`);   // Tiny is tight: 4:38 rather than 4:38 /km
   if (ach) out.push(`<span class="ic${prs ? ' gold' : ''}">🏆 ${ach}</span>`);
-  if (pics) out.push(`<span class="ic">📷 ${pics}</span>`);
   return out.join('');
 }
 
@@ -4189,6 +4330,12 @@ function tinySide(a) {
   return `<span class="tside">${w ? `<span class="twx" role="img" aria-label="${esc(w.label)}" title="${esc(w.label)}">${w.e}${w.t ? `<i>${esc(w.t)}</i>` : ''}</span>` : ''}`
     + `<button class="tcm" data-tcomment="${esc(a.id)}" aria-label="Comment on ${first}’s ${esc(a.name || a.type || 'activity')}">💬</button></span>`;
 }
+// Tiny rows: the day's photos as a small preview above the ⌄; a tap opens them all full screen.
+function tinyPhotos(p) {
+  const pics = p.acts.reduce((l, a) => l.concat(a.photos), []); if (!pics.length) return '';
+  const first = esc(String(p.name || '').split(/\s+/)[0] || 'them');
+  return `<button class="tph" data-tphotos="${esc(p.id)}" aria-label="See ${pics.length === 1 ? 'the photo' : pics.length + ' photos'} from ${first}"><img src="${esc(pics[0])}" alt="" loading="lazy" onerror="this.remove()">${pics.length > 1 ? `<i>${pics.length}</i>` : ''}</button>`;
+}
 // The weather Strava stored, as an emoji and a temperature for the Tiny rows (null when there is none).
 function weatherChip(a) {
   if (!a || (!a.weather && !a.weatherText)) return null;
@@ -4229,7 +4376,7 @@ function personHtml(p) {
   if (settings.density === 'tiny') {   // one line per athlete; the full activities stay in the DOM for the details sheet and comments
     const a = p.primary;
     return `<section class="person tiny" data-pid="${pid}" data-rank="${p.rank}" data-t="${p.rank === 0 ? p.firstEarly : p.latest}"${p.kudoed ? ' data-counted="1"' : ''}>
-    <header>${face}<div class="pn" data-expandp="${pid}" role="button" aria-expanded="false"><b>${esc(p.name)}</b><span class="tline"><span class="ttx">${emoji(a.type)} ${esc(a.name || a.type || '')}${p.acts.length > 1 ? ` <span class="more">+${p.acts.length - 1} more</span>` : ''}</span>${tinyCountry(a)}</span><span class="ind">${personIndicators(p)}</span></div>${tinySide(a)}<span class="chev" data-expandp="${pid}" aria-hidden="true">⌄</span>${btn}</header>
+    <header>${face}<div class="pn" data-expandp="${pid}" role="button" aria-expanded="false"><b>${esc(p.name)}</b><span class="tline"><span class="ttx">${emoji(a.type)} ${esc(a.name || a.type || '')}${p.acts.length > 1 ? ` <span class="more">+${p.acts.length - 1} more</span>` : ''}</span>${tinyCountry(a)}</span><span class="ind">${personIndicators(p)}</span></div>${tinySide(a)}<span class="tmore">${tinyPhotos(p)}<span class="chev" data-expandp="${pid}" aria-hidden="true">⌄</span></span>${btn}</header>
     <div class="tacts" hidden>${p.acts.map(x => actHtml(x, p)).join('')}</div>
   </section>`;
   }
@@ -4280,7 +4427,7 @@ function actHtml(a, p) {
     <div class="cbox" hidden>
       <div class="crow"><textarea rows="3" placeholder="${aiKey() ? 'Write a comment, or tap Suggest' : 'Write a comment'}"></textarea><button data-comment="${id}">Post</button></div>
       <div class="aiz">
-        <button class="sgo" data-suggest="${id}">✨ Suggest comments</button>
+        <div class="sgrow"><button class="sgo" data-suggest="${id}">✨ Suggest comments</button><button class="sgo sgem" data-act="emoji-ideas" data-eideas="${id}" aria-label="Emoji-only comment ideas">😀 Emoji</button></div>
         <div class="sugs"></div>
         <div class="tune">
           <div class="modes" role="group" aria-label="Tone">${DIGEST.AI.MODES.map(m => { const [ic, ...w] = m.label.split(' ');
@@ -5139,7 +5286,13 @@ section.person .route{display:none}
 .sgo{display:block;width:100%;padding:13px 16px;font-size:calc(16px * var(--ts));font-weight:700;color:var(--accent);
   background:color-mix(in srgb,var(--accent) 11%,var(--bg));border:1px solid color-mix(in srgb,var(--accent) 32%,transparent)}
 .sgo:disabled{opacity:.7}
-.aiz.has .sgo{display:none}
+.sgrow{display:flex;gap:8px}
+.sgrow .sgo{flex:1;min-width:0;padding-left:8px;padding-right:8px;white-space:nowrap}
+.sgrow .sgem{flex:0 0 auto;width:auto;padding:13px 16px}
+/* once ideas show, their own button gives way to ↻; the other kind stays one tap away */
+.aiz.has:not(.emo) .sgo:not(.sgem),.aiz.has.emo .sgem{display:none}
+.aiz.has .sgem{flex:1}
+.aiz.has .sgrow{margin-bottom:10px}
 .tune{display:flex;align-items:center;gap:6px;margin-top:10px}
 .modes,.lngs{display:flex;gap:2px;padding:3px;border-radius:999px;background:var(--soft)}
 .modes{flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
@@ -5156,6 +5309,10 @@ section.person .route{display:none}
 .thint{margin:7px 4px 0;font-size:calc(12px * var(--ts));color:var(--mut);line-height:1.35}
 .sugs{display:flex;flex-direction:column;gap:6px}
 .sugs:not(:empty){margin-bottom:2px}
+.aiz.emo .sugs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.aiz.emo .sugs .badge-ai{grid-column:1/-1;justify-self:start}
+.sug.em{text-align:center;font-size:calc(22px * var(--ts));padding:12px 4px;border-left:0;white-space:nowrap;overflow:hidden}
+.sug.em.picked{box-shadow:inset 0 0 0 2px var(--accent)}
 .sug{background:var(--soft);color:var(--fg);font-weight:500;text-align:left;border-radius:14px;padding:10px 12px;line-height:1.35;border-left:3px solid color-mix(in srgb,var(--accent) 55%,transparent)}
 .sug.picked{background:color-mix(in srgb,var(--accent) 12%,var(--bg))}
 .sdraft{display:flex;flex-direction:column;gap:2px;padding:8px 12px;border-radius:12px;background:color-mix(in srgb,#2fbf71 12%,var(--bg));border:1px dashed color-mix(in srgb,#2fbf71 55%,transparent);font-size:12.5px}
@@ -5323,6 +5480,12 @@ body.loading .person{opacity:.45}
 .tcty{flex:none;white-space:nowrap;color:var(--mut);font-size:.92em}
 .tcty.flag .tcn{display:none}   /* no room for the name: the title keeps its space, the flag stays */
 .tside{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:40px}
+.tmore{flex:none;width:36px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.tph{position:relative;width:36px;height:34px;padding:0;border-radius:9px;background:var(--soft);display:grid;place-items:center;overflow:visible}
+.tph::before{content:'📷';font-size:15px;grid-area:1/1}
+.tph img{grid-area:1/1;position:relative;width:36px;height:34px;border-radius:9px;object-fit:cover;display:block}
+.tph i{position:absolute;right:-4px;top:-5px;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--fg);color:var(--bg);font-style:normal;font-size:10px;font-weight:800;line-height:16px;text-align:center}
+.tph + .chev{padding:0 8px 2px}
 .twx{display:inline-flex;align-items:center;gap:3px;font-size:calc(15px * var(--ts));line-height:1;white-space:nowrap}
 .twx i{font-style:normal;font-weight:700;font-size:calc(12px * var(--ts));color:var(--mut);font-variant-numeric:tabular-nums}
 .tcm{width:40px;height:32px;padding:0;font-size:16px;background:var(--soft);color:var(--fg);flex:none}
@@ -5369,6 +5532,13 @@ body.d-compact .stats,body.d-tiny .stats{margin-top:8px;gap:8px}
 #cfgsheet .switch.on::after{transform:translateX(18px)}
 #cfgsheet .sm{font-size:calc(13px * var(--ts));padding:6px 11px;border-radius:8px;border:1px solid var(--rule);background:var(--sheet);white-space:nowrap;flex:none}
 #cfgsheet .danger{color:var(--danger)}
+#cfgsheet .ckrow{flex-wrap:wrap}
+#cfgsheet .ckbtns{display:flex;flex-direction:column;gap:6px}
+#cfgsheet .cktag{font-size:calc(11px * var(--ts));font-weight:600;color:var(--mut);border:1px solid var(--rule);border-radius:999px;padding:1px 7px;white-space:nowrap}
+#cfgsheet .ckhow{flex:0 0 100%;font-size:calc(13px * var(--ts));color:var(--mut);line-height:1.45}
+#cfgsheet .ckhow summary{padding:6px 0;color:var(--accent);font-weight:600}
+#cfgsheet .ckhow ol{margin:4px 0 6px;padding-left:20px}
+#cfgsheet .ckhow li{margin:0 0 5px}
 #cfgsheet .danger.armed{background:var(--danger);color:#fff;border-color:var(--danger)}
 #cfgsheet .seg{display:flex;flex:none;gap:0;padding:0;border:1px solid var(--rule);border-radius:9px;overflow:hidden;background:var(--sheet)}
 #cfgsheet .seg button{font-size:calc(12.5px * var(--ts));padding:6px 10px;color:var(--ink-2);white-space:nowrap}
@@ -5684,20 +5854,45 @@ function ideaOverlay(box){
 function suggest(btn){
   if(btn.disabled) return;
   var box=btn.closest('.cbox'), z=btn.closest('.aiz'), ta=box.querySelector('textarea');
-  var go=z.querySelector('.sgo'), again=z.querySelector('.again'), hint=z.querySelector('.thint');
-  [go,again].forEach(function(b){ if(b){ b.disabled=true; b.dataset.busy='1'; } });
+  var go=z.querySelector('.sgo'), again=z.querySelector('.again'), hint=z.querySelector('.thint'), em=z.querySelector('.sgem');
+  [go,again,em].forEach(function(b){ if(b){ b.disabled=true; b.dataset.busy='1'; } });
   if(go) go.textContent='✨ Writing…';
   var io=ideaOverlay(box);
   // your own draft steers the ideas; an idea you picked isn't your draft, so ↻ and tone changes go back to what you wrote
   var cur=ta.value.trim(), draft=(ta.dataset.picked&&cur===ta.dataset.picked)?(ta.dataset.draft||''):cur; ta.dataset.draft=draft;
   send('suggest',{id:btn.dataset.suggest,lang:aiLang,hint:draft,mode:aiMode},function(ok,msg){
     window.__ideaProgress=null;
-    [go,again].forEach(function(b){ if(b){ b.disabled=false; delete b.dataset.busy; } });
+    [go,again,em].forEach(function(b){ if(b){ b.disabled=false; delete b.dataset.busy; } });
     if(go) go.textContent='✨ Suggest comments';
     if(io){ if(io.cancelled) return; io.finish(); }
+    z.classList.remove('emo');
     var shown=aiReply(box,ok,msg,'Ideas');
     z.classList.toggle('has', !!shown);
     if(hint) hint.textContent=shown?'Tap an idea to use it. Change the tone or language to reshape, or ↻ for new ones.':'Set the tone and language here, or just tap Suggest.';
+  });
+}
+// 😀 Emoji-only ideas: quick, so without the sky; ↻ brings others; what you've typed stays in front of the emoji you pick
+function emojiIdeas(btn){
+  if(btn.disabled) return;
+  var box=btn.closest('.cbox'), z=btn.closest('.aiz'), ta=box.querySelector('textarea'), hint=z.querySelector('.thint');
+  var go=z.querySelector('.sgo'), em=z.querySelector('.sgem'), again=z.querySelector('.again'), all=[go,em,again];
+  var id=em.dataset.eideas, had=z.classList.contains('emo')?[].map.call(z.querySelectorAll('.sug.em'),function(b){ return b.textContent; }):[];
+  var seen=had.length?((z.dataset.seen||'')+' '+had.join(' ')).trim().split(' ').slice(-24):[]; z.dataset.seen=seen.join(' ');
+  all.forEach(function(b){ if(b){ b.disabled=true; b.dataset.busy='1'; } });
+  em.textContent='😀 Picking…'; if(hint) hint.textContent='Picking emojis for this activity…';
+  z.querySelectorAll('.sug.em').forEach(function(b){ b.disabled=true; });
+  var cur=ta.value.trim(); ta.dataset.draft=(ta.dataset.picked&&cur===ta.dataset.picked)?(ta.dataset.draft||''):cur;
+  send('emoji-options',{id:id,avoid:seen.join(' ')},function(ok,msg){
+    all.forEach(function(b){ if(b){ b.disabled=false; delete b.dataset.busy; } });
+    em.textContent='😀 Emoji';
+    if(!ok&&msg!=='NEED_KEY'&&z.querySelector('.sug')){   // keep the ideas already there
+      z.querySelectorAll('.sug.em').forEach(function(b){ b.disabled=false; });
+      if(hint) hint.textContent='Tap an idea to use it.'; return toast('Emojis failed: '+(msg||'unknown error'));
+    }
+    var shown=aiReply(box,ok,msg,'Emojis');
+    z.classList.toggle('emo',!!shown); z.classList.toggle('has',!!shown);
+    if(shown) z.querySelectorAll('.sug').forEach(function(b){ b.classList.add('em'); });
+    if(hint) hint.textContent=shown?'Tap one to use it, or ↻ for others. A tone or language writes words instead.':'Set the tone and language here, or just tap Suggest.';
   });
 }
 window.__done=function(req,ok,msg){ var cb=pending[req]; delete pending[req]; if(cb) cb(ok,msg); };
@@ -6340,7 +6535,7 @@ function renderCfg(){
       '<div class="srow"><div class="grow"><b>Check for updates now</b><small id="updmsg" class="muted" aria-live="polite"></small></div><button class="sm" data-act="updcheck">Check</button></div>')+
       '<div class="srow"><div class="grow"><b>Start-up log</b><small class="muted">What happened the last times Daily Digest opened</small></div><button class="sm" data-act="startlog">Show</button></div>'+
       '<pre id="startlog" class="startlog" hidden></pre>'+
-    SET.cfgSchema.filter(function(sec){ return sec.title!=='Comments'; }).map(function(sec){ return '<h3 class="sec">'+escH(sec.title)+'</h3>'+sec.items.map(fieldHTML).join('')+(sec.title==='Account'?logoutRow():''); }).join('')+
+    SET.cfgSchema.filter(function(sec){ return sec.title!=='Comments'; }).map(function(sec){ return '<h3 class="sec">'+escH(sec.title)+'</h3>'+sec.items.map(fieldHTML).join('')+(sec.title==='Account'?cookieRow()+logoutRow():''); }).join('')+
     '<div class="cfg-foot"><span class="note">'+(changed?changed+' setting'+(changed===1?'':'s')+' changed':'All settings are at their original values')+'</span>'+
       (changed?'<button class="sm danger '+(cfgArmed?'armed':'')+'" data-act="cfgall">'+(cfgArmed?'Confirm reset':'Reset all')+'</button>':'')+'</div>'+
     builtWithHTML()+'</div>';
@@ -6371,6 +6566,12 @@ function cfgAction(t,act){
     return;
   }
   if(act==='rules-reset'){ send('set',{k:'commentRules',v:SET.defaultRules},setState); return; }
+  if(act==='cookie-paste'||act==='cookie-remove'){
+    if(act==='cookie-remove'&&!t.classList.contains('armed')){ t.classList.add('armed'); t.textContent='Confirm'; setTimeout(function(){ if(t.isConnected){ t.classList.remove('armed'); t.textContent='Remove'; } },3500); return; }
+    t.disabled=true;
+    send(act==='cookie-paste'?'login-cookie':'login-cookie-remove',{},function(ok,res){ var d={}; try{ d=JSON.parse(res); }catch(e){} if(d.state) SET=d.state; renderCfg(); if(d.msg) toast(d.msg); });
+    return;
+  }
   if(act==='logout'){   // two taps, like 👍 All: the first arms it
     if(!t.classList.contains('armed')){ t.classList.add('armed'); t.textContent='Log out?'; setTimeout(function(){ if(t.isConnected&&!t.disabled){ t.classList.remove('armed'); t.textContent='Log out'; } },4000); return; }
     t.disabled=true; t.textContent='Logging out…'; var lm=document.getElementById('logoutmsg'); if(lm) lm.textContent='Signing out on strava.com…';
@@ -6399,8 +6600,15 @@ function styleStop(){
   STYLE.stopping=true; STYLE.text='Stopping: learning from what was found so far…'; spButtons(); spPaint(); if(cfgOpen) renderCfg();
   send('style-stop',{});
 }
+function cookieRow(){
+  var c=SET.loginCookie||{};
+  return '<div class="srow ckrow"><div class="grow"><b>Keep me logged in <span class="cktag">Experimental</span></b><small id="cookiemsg" class="muted" aria-live="polite">'+
+    (c.saved?escH(c.text):'iOS ends your Strava login when it closes Scriptable. With Strava’s login cookie, copied once from a computer, Daily Digest can bring it back.')+'</small></div>'+
+    '<div class="ckbtns"><button class="sm" data-act="cookie-paste">'+(c.saved?'Replace':'Paste cookie')+'</button>'+(c.saved?'<button class="sm danger" data-act="cookie-remove">Remove</button>':'')+'</div>'+
+    (c.saved&&!c.bad?'':'<details class="ckhow"><summary>How to copy it</summary><ol><li>On a computer, open a private window and log in to strava.com.</li><li>Open the developer tools: Application › Cookies in Chrome and Edge, Storage › Cookies in Safari and Firefox.</li><li>Copy the value of <b>_strava4_session</b>.</li><li>Close the window without logging out: logging out there ends it here too.</li><li>Paste it here. Anyone with this cookie can use your Strava account, so don’t send it in a message.</li></ol></details>')+'</div>';
+}
 function logoutRow(){
-  return '<div class="srow"><div class="grow"><b>Log out of Strava</b><small id="logoutmsg" class="muted" aria-live="polite">Signs Daily Digest out of strava.com and forgets the account. Your settings, AI keys, instructions and learned style stay.</small></div><button class="sm danger" data-act="logout">Log out</button></div>';
+  return '<div class="srow"><div class="grow"><b>Log out of Strava</b><small id="logoutmsg" class="muted" aria-live="polite">Signs Daily Digest out of strava.com and forgets the account and its saved cookie. Your settings, AI keys, instructions and learned style stay.</small></div><button class="sm danger" data-act="logout">Log out</button></div>';
 }
 function rulesCount(n){ return n.toLocaleString()+' of 4,000 characters'+(n>=4000?' (full)':''); }
 document.addEventListener('input',function(e){
@@ -7467,9 +7675,9 @@ function lbGo(i){
   var sc=document.querySelector('#lb .lbs'); zReset(false);
   sc.scrollTo({left:i*sc.clientWidth,behavior:'smooth'});
 }
-function openPhotos(img){
+function openPhotos(img,set){   // set: photos to swipe through instead of the ones around img
   var box=img.closest('.stb')||img.closest('.photos');   // the story's photos swipe as one set
-  var imgs=[].slice.call(box.querySelectorAll('img[data-photo]'));
+  var imgs=set||[].slice.call(box.querySelectorAll('img[data-photo]'));
   var i=Math.max(0,imgs.indexOf(img)), lb=document.getElementById('lb'), sc=lb.querySelector('.lbs');
   sc.innerHTML='';
   imgs.forEach(function(x){ var d=document.createElement('div'); d.className='lbi'; var im=document.createElement('img'); im.src=x.src; im.alt='Activity photo'; d.appendChild(im); sc.appendChild(d); });
@@ -7547,6 +7755,7 @@ document.addEventListener('click',function(e){
     return;
   }
   var t=e.target.closest('button,[data-open],[data-photo],[data-athlete],[data-detail]'); if(!t) return;
+  if(t.dataset.tphotos){ var tset=[].slice.call(t.closest('section.person').querySelectorAll('.tacts img[data-photo]')); if(tset.length) openPhotos(tset[0],tset); return; }
   if(t.dataset.tcomment){ var tart=document.querySelector('.act[data-id="'+CSS.escape(t.dataset.tcomment)+'"]'); if(tart) openComposer(tart); return; }
   if(t.dataset.act==='sp-open') return openStylePop();
   if(t.dataset.act==='sp-hide'||t.dataset.act==='sp-close') return hideStylePop();
@@ -7618,11 +7827,14 @@ document.addEventListener('click',function(e){
     if(!langSame) reshape(t);
     return;
   }
-  if(t.dataset.suggest) return suggest(t);
+  if(t.dataset.act==='emoji-ideas') return emojiIdeas(t);
+  if(t.dataset.suggest) return t.classList.contains('again')&&t.closest('.aiz.emo')?emojiIdeas(t):suggest(t);
   if(t.dataset.act==='cs-close') return closeComposer();
   if(t.dataset.mode) return setMode(t.dataset.mode, t);
   if(t.dataset.sug!==undefined){
-    var ta=t.closest('.cbox').querySelector('textarea'); ta.value=t.textContent; ta.dataset.picked=t.textContent;
+    var ta=t.closest('.cbox').querySelector('textarea'); pick=t.textContent;
+    if(t.classList.contains('em')){ var typed=ta.value.trim(); if(typed!==ta.dataset.picked) ta.dataset.draft=typed; if(ta.dataset.draft) pick=ta.dataset.draft+' '+pick; }   // added to what you typed
+    ta.value=pick; ta.dataset.picked=pick;
     t.parentNode.querySelectorAll('.sug').forEach(function(b){ b.classList.toggle('picked', b===t); });
     var cpost=document.querySelector('#csheet .cpost'); if(cpost&&cpost.textContent==='Post') cpost.disabled=false;
     ta.focus(); return;
@@ -7660,7 +7872,7 @@ document.addEventListener('click',function(e){
   if(act==='settings') openSettings();
   if(act==='cfgclose') closeSettings();
   if(act==='ai-open') window.__aiOpen();
-  if(['look','toggle','cfgreset','cfgstep','cfgall','updcheck','bpabout','startlog','rules-reset','story-rules-reset','post-rules-reset','overlay-rules-reset','logout','story-tweak','style-clear','style-learn','style-stop','usage-test'].indexOf(act)>=0) cfgAction(t,act);
+  if(['look','toggle','cfgreset','cfgstep','cfgall','updcheck','bpabout','startlog','rules-reset','story-rules-reset','post-rules-reset','overlay-rules-reset','logout','cookie-paste','cookie-remove','story-tweak','style-clear','style-learn','style-stop','usage-test'].indexOf(act)>=0) cfgAction(t,act);
   if(act==='send-close') closeSending();
   if(act==='lb-close') closePhotos();
   if(act==='refresh'){ document.body.classList.add('loading'); toast('Refreshing'); send('refresh',{}); }
