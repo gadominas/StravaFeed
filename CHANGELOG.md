@@ -2,6 +2,23 @@
 
 All notable changes to Strava Daily Digest. Generated from `releases.json`; edit that file, not this one.
 
+## 1.49.0 (2026-12-28): AI photo in one tap
+
+- 📸 **AI photo in one tap**: The 📸 on each of your activities goes straight to Photo with your stats.
+- 🎨 **Ready to redesign**: It opens in AI redesign: pick a photo, add a wish, tap Go.
+- 🔎 **Why you were logged out**: The login page and the Start-up log now say why your Strava login ended.
+
+**Changes**
+
+- 📸 on every tile in Your activities opens Photo with your stats directly, in 🎨 AI redesign (📊 Clean stats without an OpenAI key); tapping the rest of the tile still opens the activity
+- With two activities, the tiles are stacked like with three, so the button never covers the counts
+- The start-up log says why a login ended: iOS closed Scriptable, Strava ended it, or the last login wasn't finished; the login page says so when it was iOS
+
+**Fixes**
+
+- Session notes: cookies are listed by name only on iOS, which doesn't tell how long they last (all of them were wrongly shown as “session”)
+- Session notes: the first run after updating no longer claims that cookies were lost
+
 ## 1.48.1 (2026-12-28): Staying logged in
 
 - 🔑 **Remember me, ticked**: On Strava's login page the app ticks “Remember me” or “Keep me signed in” when Strava offers it.

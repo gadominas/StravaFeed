@@ -3,6 +3,37 @@
   "script": "Strava Daily Digest.js",
   "releases": [
     {
+      "version": "1.49.0",
+      "date": "2026-12-28",
+      "title": "AI photo in one tap",
+      "highlights": [
+        {
+          "icon": "📸",
+          "title": "AI photo in one tap",
+          "text": "The 📸 on each of your activities goes straight to Photo with your stats."
+        },
+        {
+          "icon": "🎨",
+          "title": "Ready to redesign",
+          "text": "It opens in AI redesign: pick a photo, add a wish, tap Go."
+        },
+        {
+          "icon": "🔎",
+          "title": "Why you were logged out",
+          "text": "The login page and the Start-up log now say why your Strava login ended."
+        }
+      ],
+      "changes": [
+        "📸 on every tile in Your activities opens Photo with your stats directly, in 🎨 AI redesign (📊 Clean stats without an OpenAI key); tapping the rest of the tile still opens the activity",
+        "With two activities, the tiles are stacked like with three, so the button never covers the counts",
+        "The start-up log says why a login ended: iOS closed Scriptable, Strava ended it, or the last login wasn't finished; the login page says so when it was iOS"
+      ],
+      "fixes": [
+        "Session notes: cookies are listed by name only on iOS, which doesn't tell how long they last (all of them were wrongly shown as “session”)",
+        "Session notes: the first run after updating no longer claims that cookies were lost"
+      ]
+    },
+    {
       "version": "1.48.1",
       "date": "2026-12-28",
       "title": "Staying logged in",
