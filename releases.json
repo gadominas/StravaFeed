@@ -3,6 +3,36 @@
   "script": "Strava Daily Digest.js",
   "releases": [
     {
+      "version": "1.50.1",
+      "date": "2026-12-28",
+      "title": "No more broken photos",
+      "highlights": [
+        {
+          "icon": "📷",
+          "title": "Only photos that open",
+          "text": "Photo links that lead nowhere are left out of the viewer."
+        },
+        {
+          "icon": "🔢",
+          "title": "The right number",
+          "text": "The number on a Tiny preview counts only photos you can see."
+        },
+        {
+          "icon": "📶",
+          "title": "Clear when offline",
+          "text": "If nothing loads, the viewer says so instead of showing a broken picture."
+        }
+      ],
+      "changes": [
+        "Photo links are checked once in the background (headers only); dead ones are left out of the counts, the viewer, the story and what the AI looks at",
+        "A link counts as dead only when another photo on the same server opened, so a bad connection never hides anyone's photos",
+        "The start-up log notes the links left out and their shape, without what identifies the photo"
+      ],
+      "fixes": [
+        "The photo viewer could end on a broken picture (“?”), most often from the Tiny preview"
+      ]
+    },
+    {
       "version": "1.50.0",
       "date": "2026-12-28",
       "title": "Emojis, photo previews and staying logged in",

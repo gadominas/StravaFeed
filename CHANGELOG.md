@@ -2,6 +2,22 @@
 
 All notable changes to Strava Daily Digest. Generated from `releases.json`; edit that file, not this one.
 
+## 1.50.1 (2026-12-28): No more broken photos
+
+- 📷 **Only photos that open**: Photo links that lead nowhere are left out of the viewer.
+- 🔢 **The right number**: The number on a Tiny preview counts only photos you can see.
+- 📶 **Clear when offline**: If nothing loads, the viewer says so instead of showing a broken picture.
+
+**Changes**
+
+- Photo links are checked once in the background (headers only); dead ones are left out of the counts, the viewer, the story and what the AI looks at
+- A link counts as dead only when another photo on the same server opened, so a bad connection never hides anyone's photos
+- The start-up log notes the links left out and their shape, without what identifies the photo
+
+**Fixes**
+
+- The photo viewer could end on a broken picture (“?”), most often from the Tiny preview
+
 ## 1.50.0 (2026-12-28): Emojis, photo previews and staying logged in
 
 - 😀 **Emoji ideas for anyone**: In the comment sheet, 😀 Emoji picks six emoji-only comments made for that activity.
