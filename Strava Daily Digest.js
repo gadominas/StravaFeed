@@ -153,7 +153,7 @@ const AI_INVITE = {
 };
 
 // This build's version. When releasing, bump it and add a matching entry to releases.json (see docs/RELEASING.md).
-const VERSION = '1.48.1';
+const VERSION = '1.49.0';
 const APP_ID = 'stravafeed';   // unique per app, never changes
 
 // ───────── Blueprints ─────────
@@ -199,7 +199,8 @@ const KC_ATHLETE = 'strava-digest-athlete-id';
 // ── 🔑 Staying logged in: a session log, Strava's "remember me" ticked, and your email filled in ──
 // iOS keeps a web view's session cookies (no expiry date) only while Scriptable runs; once iOS closes it in the background
 // they're gone. These notes show in Settings › Updates › Start-up log which cookies Strava left and when a session ended.
-const KC_SESSION = 'strava-digest-session';          // { loginAt, okAt }: times only
+// Strava's login is itself such a cookie (since late December 2026 "Remember me" leaves no long-lived one), so it ends there too.
+const KC_SESSION = 'strava-digest-session';          // { loginAt, okAt, outAt }: times only, and probed: the marker cookies were set once
 const KC_LOGIN_EMAIL = 'strava-digest-login-email';  // the email typed on Strava's login page, to fill in next time
 const sessionInfo = () => { try { return JSON.parse(Keychain.get(KC_SESSION)) || {}; } catch (e) { return {}; } };
 const sessionSave = (o) => { try { Keychain.set(KC_SESSION, JSON.stringify(Object.assign(sessionInfo(), o))); } catch (e) {} };
@@ -211,7 +212,7 @@ const SESSION_PROBE = `(async () => {
   document.cookie = 'sd_alive=1; path=/; secure; samesite=lax';
   document.cookie = 'sd_kept=1; path=/; max-age=31536000; secure; samesite=lax';
   try { if (window.cookieStore) out.cookies = (await cookieStore.getAll()).filter((c) => !/^sd_/.test(c.name))
-    .map((c) => c.name + ' ' + (c.expires ? Math.max(0, Math.round((c.expires - Date.now()) / 864e5)) + 'd' : 'session')); } catch (e) {}
+    .map((c) => c.name + (c.expires === undefined ? '' : c.expires ? ' ' + Math.max(0, Math.round((c.expires - Date.now()) / 864e5)) + 'd' : ' session')); } catch (e) {}   // iOS gives names only: no expiry, no login cookie (HttpOnly)
   return out; })()`;
 // On Strava's login page (in the window you see): tick "remember me" / "keep me signed in", fill in the email typed last
 // time, and keep what's typed now (in this origin's storage, read back once you're in). Safe to run again and again.
@@ -340,7 +341,10 @@ async function main() {
   async function sessionProbe() {
     try { return (await sx(SESSION_PROBE, 8000)) || {}; } catch (e) { return {}; }
   }
-  const markerNote = (pr) => pr.alive === undefined ? '' : `; since the last run: session cookies ${pr.alive ? 'kept' : 'gone (iOS had closed Scriptable)'}, long-lived cookies ${pr.kept ? 'kept' : 'gone'}`;
+  const markerNote = (pr, was) => pr.alive === undefined ? '' : !pr.alive && !pr.kept && !was.probed ? '; first session note, nothing to compare with yet' : `; since the last run: session cookies ${pr.alive ? 'kept' : 'gone (iOS had closed Scriptable)'}, long-lived cookies ${pr.kept ? 'kept' : 'gone'}`;
+  // Why the login ended: iOS closing Scriptable (its session cookies went, the long-lived ones stayed) or Strava itself
+  const endedBy = (pr, was) => !was.okAt || pr.alive === undefined ? '' : (was.outAt || 0) > was.okAt ? 'waiting' : !pr.alive && pr.kept ? 'ios' : pr.alive ? 'strava' : '';
+  const ENDED = { ios: "iOS closed Scriptable, and Strava's login ends with it", strava: 'Strava ended it (Scriptable was still running)', waiting: "the last login wasn't finished" };
   // the window you see is on Strava's login page: tick "remember me", fill in the email
   let loginNote = '';
   async function loginHelper() {
@@ -363,7 +367,7 @@ async function main() {
       if (!typed) typed = await sx(READ, 5000);
       if (typed && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typed)) Keychain.set(KC_LOGIN_EMAIL, typed);
     } catch (e) {}
-    sessionSave({ loginAt: Date.now(), okAt: Date.now() });
+    sessionSave({ loginAt: Date.now(), okAt: Date.now(), probed: 1 });
     const after = await sessionProbe();
     startLog(`session: logged in${loginNote ? ' (' + loginNote + ')' : ''}; cookies Strava left readable: ${after.cookies ? (after.cookies.join(', ') || 'none') : 'not readable on this iOS'}`);
   }
@@ -375,16 +379,19 @@ async function main() {
     let me = athleteId() || (Keychain.contains(KC_ATHLETE) ? Keychain.get(KC_ATHLETE) : null);
     let first = me ? await firstPage(me) : null;
     if (first) {
-      startLog(`session: still logged in, logged in ${agoText(was.loginAt)}${markerNote(probe)}`);
-      sessionSave({ okAt: Date.now() });
+      startLog(`session: still logged in, logged in ${agoText(was.loginAt)}${markerNote(probe, was)}`);
+      sessionSave({ okAt: Date.now(), probed: 1 });
       return { me, first };
     }
 
     status('Checking your Strava login');
     if (!(await authInfo(sx)).loggedIn) {
       startLog('not logged in to Strava: login page shown');
-      startLog(`session: logged out; logged in ${agoText(was.loginAt)}, last seen logged in ${agoText(was.okAt)}${markerNote(probe)}`);
-      await ui.loadHTML(page(`<div class="center"><h1>Log in to Strava</h1><p>Use email and password or the emailed code. Google sign-in usually doesn't work here.<br>The digest opens by itself once you're logged in.</p><br><button data-act="login">Log in to Strava</button></div>`));
+      startLog(`session: logged out; logged in ${agoText(was.loginAt)}, last seen logged in ${agoText(was.okAt)}${markerNote(probe, was)}`);
+      const why = endedBy(probe, was);
+      if (why) startLog('session: why: ' + ENDED[why]);
+      sessionSave({ outAt: Date.now(), probed: 1 });
+      await ui.loadHTML(page(`<div class="center"><h1>Log in to Strava</h1><p>Use email and password or the emailed code. Google sign-in usually doesn't work here.<br>The digest opens by itself once you're logged in.</p>${why === 'ios' ? '<p id="whyout" class="muted"><small>You were logged out because iOS closed Scriptable in the background. Strava ends its login when that happens.</small></p>' : ''}<br><button data-act="login">Log in to Strava</button></div>`));
       loginNote = '';
       while (!closed && !(await authInfo(sx)).loggedIn) { await loginHelper(); await sleep(2500); }
       if (closed) return null;
@@ -837,7 +844,7 @@ async function main() {
     try { await sv.loadURL(`${STRAVA}/robots.txt`); r = (await sx('__SD.logout()', cfg('pageWait') * 3000)) || r; }
     catch (e) { r.tries.push(String(e.message || e)); }
     startLog(`log out: ${r.loggedOut ? 'signed out' : 'still signed in'} (${(r.tries || []).join(', ')})`);
-    if (r.loggedOut) sessionSave({ loginAt: 0, okAt: 0 });   // you logged out: the next session note starts fresh
+    if (r.loggedOut) sessionSave({ loginAt: 0, okAt: 0, outAt: 0, probed: 0 });   // you logged out: the next session note starts fresh
     // forget the account whatever Strava answered: its id, its cached activities, and the widget's names
     if (Keychain.contains(KC_ATHLETE)) Keychain.remove(KC_ATHLETE);
     if (settings.cfg && settings.cfg.athleteId) { delete settings.cfg.athleteId; saveSettings(); }
@@ -4070,10 +4077,10 @@ function mineHtml(list) {
   const tiles = list.map(a => {
     const name = a.name || a.type || 'Activity', when = mineWhen(a);
     const sub = list.length === 1 ? [when, a.km ? `${a.km.value.toFixed(1)} ${a.km.unit}` : ''].filter(Boolean).join(', ') : when;
-    return `<button class="mt" data-mine="${esc(a.id)}" data-name="${esc(name)}" data-emoji="${esc(emoji(a.type))}" data-line="${esc(mineLine(a))}" data-kudos="${+a.kudos || 0}" data-comments="${+a.comments || 0}" aria-label="${esc(name)}, ${+a.kudos || 0} kudos, ${+a.comments || 0} comments">
+    return `<div class="mtw"><button class="mt" data-mine="${esc(a.id)}" data-name="${esc(name)}" data-emoji="${esc(emoji(a.type))}" data-line="${esc(mineLine(a))}" data-kudos="${+a.kudos || 0}" data-comments="${+a.comments || 0}" aria-label="${esc(name)}, ${+a.kudos || 0} kudos, ${+a.comments || 0} comments">
       <span class="mic" aria-hidden="true">${emoji(a.type)}</span>
       <span class="mtx"><b>${esc(name)}</b><small>${esc(sub)}</small></span>
-      <span class="mcn"><span>👍 <b>${+a.kudos || 0}</b></span><span>💬 <b>${+a.comments || 0}</b></span></span></button>`;
+      <span class="mcn"><span>👍 <b>${+a.kudos || 0}</b></span><span>💬 <b>${+a.comments || 0}</b></span></span></button><button class="mph" data-act="mine-photo" aria-label="AI photo with your stats: ${esc(name)}"><span aria-hidden="true">📸</span></button></div>`;
   }).join('');
   return `<section id="mine" class="${list.length > 3 ? 'many' : `n${list.length}`}" aria-label="Your activities"><div class="mineh"><span>Your activities</span><small>Today &amp; yesterday</small></div><div class="minet">${tiles}</div></section>`;
 }
@@ -4704,21 +4711,24 @@ body.loading .loadst{display:block}
 /* four or more: three across and a bit of the next, swipe left for the rest */
 #mine.many .minet{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin:0 -12px;padding:0 12px;scroll-padding:0 12px}
 #mine.many .minet::-webkit-scrollbar{display:none}
-#mine.many .mt{flex:0 0 calc((100% - 16px) / 3.25);scroll-snap-align:start}
-.mt{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:10px 12px;border-radius:14px;background:var(--soft);color:var(--fg);text-align:left;font-weight:400}
+#mine.many .mtw{flex:0 0 calc((100% - 16px) / 3.25);scroll-snap-align:start}
+/* one activity: its tile, and 📸 straight to Photo with your stats (a sibling: a button can't hold a button) */
+.mtw{position:relative;min-width:0;display:flex}
+.mph{position:absolute;top:3px;right:3px;width:44px;height:44px;padding:0;background:none;display:grid;place-items:center}
+.mph span{width:32px;height:32px;border-radius:50%;background:var(--accent);display:grid;place-items:center;font-size:16px}
+.mt{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:10px 12px;border-radius:14px;background:var(--soft);color:var(--fg);text-align:left;font-weight:400}
 .mt .mic{width:30px;height:30px;border-radius:50%;background:var(--bg);display:grid;place-items:center;font-size:16px;flex:none}
 .mtx{display:flex;flex-direction:column;gap:2px;min-width:0;width:100%}
 .mtx b{font-size:calc(13px * var(--ts));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mtx small{font-size:calc(12px * var(--ts));color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mcn{display:flex;gap:10px;font-size:calc(13px * var(--ts));font-variant-numeric:tabular-nums;white-space:nowrap}
-#mine.n1 .mt{flex-direction:row;align-items:center;gap:12px}
+#mine.n1 .mt{flex-direction:row;align-items:center;gap:12px;padding-right:60px}
+#mine.n1 .mph{top:50%;right:8px;margin-top:-22px}
+#mine.n1 .mph span{width:38px;height:38px;font-size:18px}
 #mine.n1 .mt .mic{width:40px;height:40px;font-size:20px}
 #mine.n1 .mtx{flex:1;width:auto}
 #mine.n1 .mtx b{font-size:calc(15px * var(--ts))}
 #mine.n1 .mcn{font-size:calc(15px * var(--ts))}
-#mine.n2 .mt{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;row-gap:4px;align-items:center}
-#mine.n2 .mt .mic{grid-row:span 2}
-#mine.n2 .mtx small{display:none}
 #mine.n3 .mt{padding:10px}
 #mine.n3 .mtx b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.25}
 #mine.n3 .mtx small{white-space:normal;line-height:1.25}
@@ -6572,14 +6582,16 @@ function mineSheet(){
   }
   return ov;
 }
-function openMine(btn){
+function openMine(btn,view){   // view 'photo': the 📸 shortcut, straight to Photo with your stats in AI mode
   var ov=mineSheet(), id=btn.dataset.mine;
   MINE={ id:id, name:btn.dataset.name, emoji:btn.dataset.emoji, line:btn.dataset.line, kudos:+btn.dataset.kudos||0, commentCount:+btn.dataset.comments||0, kudoers:[], comments:[], loading:true, likeable:true };
-  MINEVIEW='main'; renderMine(); ov.hidden=false; document.body.style.overflow='hidden';
+  MINEVIEW=view||'main'; if(view==='photo'){ PHOTO=null; if(COMICDRAW) PHOTOMODE='ai'; }
+  renderMine(); ov.hidden=false; document.body.style.overflow='hidden'; ov.querySelector('.msb').scrollTop=0;
   send('mine-open',{id:id},function(ok,msg){
     if(!MINE||MINE.id!==id) return;
     var d={}; try{ d=JSON.parse(msg); }catch(e){}
     if(ok&&d.ok){ d.loading=false; MINE=d; } else { MINE.loading=false; MINE.failed=true; }
+    if(MINEVIEW==='photo'&&!PHOTO) return renderPhoto();   // the activity's own photos arrived: offer them
     if(MINEVIEW!=='main') return;
     renderMine();
   });
@@ -7541,6 +7553,7 @@ document.addEventListener('click',function(e){
   if(t.dataset.act==='sp-stop') return styleStop();
   if(t.dataset.detail) return openDetail(t.dataset.detail);
   if(t.dataset.mine) return openMine(t);
+  if(t.dataset.act==='mine-photo') return openMine(t.parentNode.querySelector('.mt'),'photo');
   if(t.dataset.clike!==undefined) return likeMine(t);
   if(t.dataset.act==='mine-close') return closeMine();
   if(t.dataset.act==='usage-yes'||t.dataset.act==='usage-no'){ send('usage-consent',{on:t.dataset.act==='usage-yes'?'1':'0'}); var ua=document.getElementById('usageask'); if(ua) ua.remove(); toast(t.dataset.act==='usage-yes'?'Thank you! Change it any time in Settings.':'No problem. Nothing is shared.'); return; }

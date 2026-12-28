@@ -115,6 +115,30 @@ module.exports = { n: 10, title: 'Photos: picking, uploads and the image model',
     check(img.size === '1024x1536' && /3 photos are attached[^]*ONE poster/.test(img.prompt || ''), 'as one portrait poster made of all of them');
     noErrors(emu); await emu.close();
   }
+  for (const c of [{ key: true, label: 'with an OpenAI key' }, { key: false, label: 'without one' }]) {
+    console.log('  · 📸 on your activity, ' + c.label);
+    const ai = fakeAI();
+    const emu = await opened(browser, { ai, openaiKey: c.key, photos: { library: [photo()] } }, 'shortcut');
+    const tiles = await pg(emu).evaluate(() => [...document.querySelectorAll('#mine .mtw')].map((w) => { const b = w.querySelector('.mph').getBoundingClientRect(), t = w.getBoundingClientRect();
+      const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      return { size: Math.min(b.width, b.height), inside: b.left >= t.left && b.right <= t.right + 1 && b.top >= t.top - 1 && b.bottom <= t.bottom + 1, hit: !!hit && !!hit.closest('.mph'), nested: !!w.querySelector('button button'),
+        clear: [...w.querySelectorAll('.mic, .mtx b, .mtx small, .mcn > span')].every((el) => { const r = el.getBoundingClientRect(), c = w.querySelector('.mph span').getBoundingClientRect(); return r.right <= c.left || r.left >= c.right || r.bottom <= c.top || r.top >= c.bottom; }) }; }));
+    check(tiles.length >= 2 && tiles.every((x) => x.size >= 44 && x.inside && x.hit && !x.nested), `every activity of yours has a 📸 of at least 44 px inside its tile (${tiles.length})`);
+    check(tiles.every((x) => x.clear), 'and it covers neither the title nor the counts');
+    await tap(emu, `#mine .mtw:has([data-mine="${MINE}"]) [data-act="mine-photo"]`);
+    check(await until(() => has(emu, '#msheet [data-act="photo-pick"][data-src="library"]'), 4000), 'one tap opens Photo with your stats');
+    check(await has(emu, `#msheet [data-act="photo-mode"][data-mode="${c.key ? 'ai' : 'clean'}"].on`), c.key ? 'in 🎨 AI redesign' : 'in 📊 Clean stats, as AI redesign needs the key');
+    await sleep(1500);
+    check(await has(emu, '#msheet [data-act="photo-pick"]') && ai.calls.length === 0, 'it stays there once the activity has loaded, and nothing is made yet');
+    await pick(emu, 'library'); await until(() => has(emu, '#msheet .pago'), 8000);
+    await go(emu);
+    check(await until(() => has(emu, '#msheet .pacmp'), 20000), 'a picked photo becomes the picture');
+    await tap(emu, '#msheet [data-act="mine-back"]');
+    check(await until(() => has(emu, '#msheet [data-act="photo-open"]'), 4000) && !/Loading/.test(await text(emu, '#msheet .msb')), '‹ goes to the activity');
+    await tap(emu, '#msheet [data-act="mine-close"]'); await tap(emu, `#mine [data-mine="${MINE}"]`);
+    check(await until(() => has(emu, '#msheet [data-act="post-open"]'), 4000), 'tapping the activity itself still opens its details');
+    noErrors(emu); await emu.close();
+  }
   const capped = [
     { label: 'an unknown input_fidelity is retried once without it', image: (c, n) => (n === 1 ? { error: "Unknown parameter: 'input_fidelity'.", code: 'unknown_parameter' } : {}), calls: 2, ok: true,
       more: (img) => check(img[0].fidelity === 'high' && !img[1].fidelity, 'the second request leaves input_fidelity out') },

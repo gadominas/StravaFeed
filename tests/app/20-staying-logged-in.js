@@ -1,6 +1,6 @@
 // 20. 🔑 Staying logged in: on Strava's login page the app ticks "remember me" and keeps the email you type; the next
 //     login page has it filled in. The start-up log notes each session: when you logged in, when the session ended, and
-//     whether the web view's session and long-lived cookies survived since the last run.
+//     whether the web view's session and long-lived cookies survived since the last run, and so why the login ended.
 'use strict';
 const { fakeAI } = require('../lib/fake-ai');
 
@@ -42,6 +42,24 @@ module.exports = { n: 20, title: 'Staying logged in', run: async (browser, H) =>
   console.log('  · still logged in');
   const e3 = await start(browser, { loggedIn: true, ai: fakeAI() });
   check(await until(() => has(e3, 'section.person'), 30000), 'a returning athlete goes straight to the digest');
-  check(/session: still logged in, logged in .*; since the last run: session cookies/.test(log(e3)), 'the log notes the session and what the web view kept');
+  check(/session: still logged in, logged in .*; first session note, nothing to compare with yet/.test(log(e3)) && !/cookies gone/.test(log(e3)), 'the first note has nothing to compare with, and doesn\'t claim cookies were lost');
   noErrors(e3); await e3.close();
+
+  // why the login ended: the two marker cookies the web view still has, and when the app last saw you logged in
+  const robots = (cookies) => ({ match: /strava\.com\/robots\.txt/, respond: { body: `<!doctype html><script>${cookies.map((c) => `if (!sessionStorage.${c}) { sessionStorage.${c} = 1; document.cookie = '${c}=1; path=/'; }`).join('')}</script>`, contentType: 'text/html' } });
+  const ago = (min) => +new Date(sc.now) - min * 60000;
+  const cases = [
+    { label: 'iOS closed Scriptable', cookies: ['sd_kept'], session: { okAt: ago(36), probed: 1 }, log: /session: why: iOS closed Scriptable, and Strava's login ends with it/, told: true },
+    { label: 'Strava ended it', cookies: ['sd_kept', 'sd_alive'], session: { okAt: ago(36), probed: 1 }, log: /session: why: Strava ended it/, told: false },
+    { label: 'the last login wasn\'t finished', cookies: ['sd_kept', 'sd_alive'], session: { okAt: ago(88), outAt: ago(51), probed: 1 }, log: /session: why: the last login wasn't finished/, told: false },
+  ];
+  for (const c of cases) {
+    console.log('  · logged out: ' + c.label);
+    const kc = Object.assign({}, sc.fixtures({ id: 'app-test' }).keychain, { 'strava-digest-session': JSON.stringify(c.session) });
+    const e = await start(browser, { loggedIn: false, ai: fakeAI(), routes: [robots(c.cookies), ...routes], keychain: kc });
+    check(await until(() => has(e, '[data-act="login"]'), 20000), 'the login page shows');
+    check(c.log.test(log(e)), 'the log says why');
+    check((await has(e, '#whyout')) === c.told, c.told ? 'and so does the login page' : 'the login page doesn\'t blame iOS');
+    noErrors(e); await e.close();
+  }
 } };
