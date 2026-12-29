@@ -8,7 +8,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Strava Daily Digest: everyone you follow on Strava, caught up in a minute</title>
-<meta name="description" content="Strava Daily Digest shows everyone you follow once a day, with kudos in two taps and AI comment ideas. Free for iPhone and iPad, in Scriptable.">
+<meta name="description" content="Strava Daily Digest shows everyone you follow once a day, with kudos in two taps, emoji comments and AI comment ideas. Free for iPhone and iPad, in Scriptable.">
 <meta property="og:title" content="Strava Daily Digest: Catch up. Cheer. Move on.">
 <meta property="og:description" content="Your Strava feed as one page a day: everyone once, kudos in two taps, comment ideas and the day as a story.">
 <meta property="og:image" content="https://gadominas.github.io/StravaFeed/assets/og.png">
@@ -209,23 +209,27 @@ h2{font-weight:800;letter-spacing:0;text-transform:uppercase;font-size:clamp(40p
 .replay:hover{color:var(--ink)}
 .sd-steps{list-style:none;display:flex;gap:6px;margin:14px 0;padding:0;font-size:13px}
 .sd-steps li{flex:1;text-align:center;padding:5px 0;border-radius:99px;border:1.5px solid var(--rule);color:var(--mute);transition:background .3s,color .3s}
-.sd[data-p="0"] li[data-i="0"],.sd[data-p="1"] li[data-i="1"],.sd[data-p="2"] li[data-i="1"],.sd[data-p="3"] li[data-i="2"]{background:#0E1116;border-color:#0E1116;color:#fff}
+.sd[data-p="0"] li[data-i="0"],.sd[data-p="1"] li[data-i="1"],.sd[data-p="2"] li[data-i="1"],.sd[data-p="3"] li[data-i="1"],.sd[data-p="4"] li[data-i="2"]{background:#0E1116;border-color:#0E1116;color:#fff}
 .sd-stage{position:relative;height:292px;border:1.5px solid var(--rule);border-radius:20px;overflow:hidden}
 .sd-feed,.sd-ideas,.sd-story{position:absolute;inset:0;padding:14px;transition:opacity .35s,transform .35s}
 .sd-ideas,.sd-story{opacity:0;transform:translateY(10px);pointer-events:none}
-.sd[data-p="2"] .sd-feed,.sd[data-p="3"] .sd-feed{opacity:0;pointer-events:none}
-.sd[data-p="2"] .sd-ideas,.sd[data-p="3"] .sd-story{opacity:1;transform:none}
+.sd[data-p="3"] .sd-feed,.sd[data-p="4"] .sd-feed{opacity:0;pointer-events:none}
+.sd[data-p="3"] .sd-ideas,.sd[data-p="4"] .sd-story{opacity:1;transform:none}
 .wait{font-size:13.5px;color:var(--ink-2);margin-bottom:6px}.wait b{background:var(--accent);color:#15181D;border-radius:99px;padding:0 7px;font-size:12.5px}
 .ath{display:grid;grid-template-columns:36px 1fr auto;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--rule)}
 .av,.cast span{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:#fff;font:700 13px var(--body)}
 .ath b{display:block;font-size:15px}.ath i{font-style:normal;font-size:13px;color:var(--mute)}
 .kd{font-size:13px;font-weight:700;color:#fff;background:#F97316;border-radius:10px;padding:6px 9px;transition:background .3s,color .3s}
-.sd[data-p="1"] .kd{background:#F1F5F9;color:var(--mute)}
+.sd[data-p="2"] .kd{background:#F1F5F9;color:var(--mute)}
 .kd em{font-style:normal}
-.sd[data-p="1"] .kd em{display:none}
-.sd[data-p="1"] .kd::after{content:"Kudos given"}
+.sd[data-p="2"] .kd em{display:none}
+.sd[data-p="2"] .kd::after{content:"Kudos given"}
+.em{display:none;font-size:17px;letter-spacing:1px;border:1.5px solid var(--rule);border-radius:10px;padding:3px 8px;background:var(--paper);white-space:nowrap}
+.em::after{content:" ✓";font-size:13px;font-weight:700;color:#15803D}
+.sd[data-p="1"] .ath[data-emo] .kd{display:none}
+.sd[data-p="1"] .ath[data-emo] .em{display:inline-block}
 .sent{display:none;margin-top:12px;text-align:center;font-weight:600;color:#BE123C}
-.sd[data-p="1"] .sent{display:block}
+.sd[data-p="2"] .sent:not(.esent),.sd[data-p="1"] .esent{display:block}
 .for{font-size:13px;font-weight:600;color:var(--accent-deep)}
 .idea{font-size:14.5px;line-height:1.45;border:1.5px solid #FED7AA;background:#FFF7ED;border-radius:12px;padding:9px 11px;margin-top:9px}
 .by{font-size:12.5px;color:var(--mute);margin-top:9px}
@@ -234,11 +238,12 @@ h2{font-weight:800;letter-spacing:0;text-transform:uppercase;font-size:clamp(40p
 .cast{display:flex;gap:4px;margin-top:12px}.cast span{width:30px;height:30px;font-size:11.5px}
 .sd-go{width:100%;margin-top:14px;font:600 16px/1 var(--body);border:0;border-radius:13px;padding:15px;background:#F97316;color:#fff;cursor:pointer;transition:transform .12s,background .2s}
 .sd-go:hover{background:#EA580C}
-.sd[data-p="1"] .sd-go,.sd[data-p="2"] .sd-go,.sd[data-p="3"] .sd-go{background:#0E1116}
+.sd[data-p="1"] .sd-go,.sd[data-p="2"] .sd-go,.sd[data-p="3"] .sd-go,.sd[data-p="4"] .sd-go{background:#0E1116}
 .sd-go.press{transform:scale(.97)}
 .sd-foot{display:flex;justify-content:space-between;gap:12px;margin-top:10px;font-size:13px;color:var(--mute)}
-@media (prefers-reduced-motion:reduce){.sd-feed,.sd-ideas,.sd-story,.sd-steps li,.kd,.sd-go{transition:none}}
-@media (max-width:420px){.sd{padding:18px 16px 14px}.sd-stage{height:318px}.sd-foot{flex-direction:column;gap:2px}}
+@media (prefers-reduced-motion:reduce){.sd-feed,.sd-ideas,.sd-story,.sd-steps li,.kd,.em,.sd-go{transition:none}}
+@media (max-width:420px){.sd{padding:18px 16px 14px}.sd-stage{height:318px}.sd-foot{flex-direction:column;gap:2px}
+  .ath>div{min-width:0}.ath i{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.em{font-size:15px;padding:3px 6px}}
 /* ── film: the one-minute promo (PROMO.md), shared ── */
 .promo{padding:clamp(64px,9vw,120px) 0 clamp(24px,4vw,48px)}
 .promo-head{max-width:760px;margin-bottom:clamp(28px,4vw,44px)}
@@ -283,10 +288,10 @@ h2{font-weight:800;letter-spacing:0;text-transform:uppercase;font-size:clamp(40p
   <div class="wrap">
     <div>
       <h1><span>Catch up.</span><span class="mark">Cheer.</span><span>Move on.</span></h1>
-      <p class="lead">Your Strava feed goes in. One page a day comes out: everyone you follow once, kudos in two taps, and comment ideas when you want something better than nice run.</p>
+      <p class="lead">Your Strava feed goes in. One page a day comes out: everyone you follow once, kudos in two taps, emoji comments picked by AI, and comment ideas when you want something better than nice run.</p>
       <div class="cta">
         <a class="btn btn-main" href="#install"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Install Strava Daily Digest free</a>
-        <a class="btn btn-line" href="#video"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>Watch it, 36 seconds</a>
+        <a class="btn btn-line" href="#video"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>Watch it, 45 seconds</a>
       </div>
       <p class="facts">Free · iPhone and iPad · Runs in the free Scriptable app · Needs a Strava account · AI is optional, with your own Claude or OpenAI key</p>
     </div>
@@ -301,10 +306,11 @@ h2{font-weight:800;letter-spacing:0;text-transform:uppercase;font-size:clamp(40p
       <div class="sd-stage" aria-live="polite">
         <div class="sd-feed">
           <p class="wait">Waiting for your kudos <b id="sd-n">6</b></p>
-          <div class="ath"><span class="av" style="background:#60A5FA">IL</span><div><b>Ines Laurent</b><i>Headlamp to summit · 21.3 km</i></div><span class="kd"><em>👍 Kudos</em></span></div>
+          <div class="ath" data-emo><span class="av" style="background:#60A5FA">IL</span><div><b>Ines Laurent</b><i>Headlamp to summit · 21.3 km</i></div><span class="kd"><em>👍 Kudos</em></span><span class="em">🔦⛰️🌄</span></div>
           <div class="ath"><span class="av" style="background:#FB923C">MK</span><div><b>Marta Kowal</b><i>Sunrise river run · 12.4 km</i></div><span class="kd"><em>👍 Kudos</em></span></div>
-          <div class="ath"><span class="av" style="background:#34D399">PS</span><div><b>Priya Shah</b><i>Park laps before work · 8.0 km</i></div><span class="kd"><em>👍 Kudos</em></span></div>
+          <div class="ath" data-emo><span class="av" style="background:#34D399">PS</span><div><b>Priya Shah</b><i>Park laps before work · 8.0 km</i></div><span class="kd"><em>👍 Kudos</em></span><span class="em">🌧️🏃‍♀️🌳</span></div>
           <p class="sent">Kudos sent to 6 🎉</p>
+          <p class="sent esent">😀 Emoji comments sent to 3 of 6</p>
         </div>
         <div class="sd-ideas">
           <p class="for">Comment for Marta · Sunrise river run</p>
@@ -319,7 +325,7 @@ h2{font-weight:800;letter-spacing:0;text-transform:uppercase;font-size:clamp(40p
           <div class="cast"><span style="background:#60A5FA">IL</span><span style="background:#FB923C">MK</span><span style="background:#34D399">PS</span><span style="background:#A78BFA">JP</span><span style="background:#F472B6">ED</span><span style="background:#FBBF24">TB</span></div>
         </div>
       </div>
-      <button class="sd-go" id="sd-go" type="button">👍 Kudos to everyone</button>
+      <button class="sd-go" id="sd-go" type="button">😀 Emoji comments for half</button>
       <div class="sd-foot"><span>Tap the button to try it.</span><span>Example, not live AI or Strava</span></div>
     </div>
   </div>
@@ -328,12 +334,12 @@ h2{font-weight:800;letter-spacing:0;text-transform:uppercase;font-size:clamp(40p
 <!-- Film: the one-minute promo (repo-site PROMO.md): a story told with the app's real screens, narrated, with captions -->
 <section class="promo" id="promo">
   <div class="wrap">
-    <div class="promo-head"><h2>Jonas catches up with his club in a minute</h2><p class="lead">He runs at six and follows a club that runs earlier. Everyone once on one page, kudos in two taps, a comment better than “nice run”, and the day as a story.</p></div>
+    <div class="promo-head"><h2>Jonas catches up with his club in a minute</h2><p class="lead">He runs at six and follows a club that runs earlier. Everyone once on one page, an emoji comment for half of them, kudos in two taps, a comment better than “nice run”, and the day as a story.</p></div>
     <div class="promo-frame">
-      <video id="promo-vid" src="assets/media/promo.mp4" poster="assets/media/promo-poster.jpg" controls playsinline preload="none" aria-label="Jonas opens the day's digest, gives everyone kudos in two taps, picks an AI comment idea for Marta's sunrise run, and reads the day as a story">
+      <video id="promo-vid" src="assets/media/promo.mp4" poster="assets/media/promo-poster.jpg" controls playsinline preload="none" aria-label="Jonas opens the day's digest, sends emoji comments picked by AI to three friends, gives everyone kudos in two taps, picks an AI comment idea for Marta's sunrise run, and reads the day as a story">
         <track kind="captions" src="assets/media/promo.vtt" srclang="en" label="English">
       </video>
-      <button class="promo-play" id="promo-play" type="button"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="currentColor" opacity=".14"/><path d="M12.5 9.5v13l10.5-6.5z" fill="currentColor"/></svg><span>Watch Jonas's story <small>1:00 · with sound</small></span></button>
+      <button class="promo-play" id="promo-play" type="button"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="currentColor" opacity=".14"/><path d="M12.5 9.5v13l10.5-6.5z" fill="currentColor"/></svg><span>Watch Jonas's story <small>1:04 · with sound</small></span></button>
     </div>
     <p class="note">Strava Daily Digest's real screens, recorded in the Scriptable emulator with invented athletes and activities and the AI's answers scripted. The voice is synthetic. Not affiliated with Strava, Anthropic or OpenAI.</p>
   </div>
@@ -343,17 +349,18 @@ h2{font-weight:800;letter-spacing:0;text-transform:uppercase;font-size:clamp(40p
 <section class="film" id="video">
   <div class="wrap">
     <div class="phone">
-      <video id="vid" src="assets/media/intro.mp4" poster="assets/media/poster.jpg" muted playsinline loop preload="metadata" aria-label="The day's digest, kudos to everyone in two taps, comment ideas for one run, then the day's story"></video>
+      <video id="vid" src="assets/media/intro.mp4" poster="assets/media/poster.jpg" muted playsinline loop preload="metadata" aria-label="The day's digest, emoji comments for three people, kudos to everyone in two taps, comment ideas for one run, then the day's story"></video>
     </div>
     <div class="film-copy">
       <h2>Six friends, one minute</h2>
-      <p class="lead">The whole morning's feed on one page, everyone cheered, one comment worth writing, and the day as a story.</p>
+      <p class="lead">The whole morning's feed on one page, an emoji for half of them, everyone cheered, one comment worth writing, and the day as a story.</p>
       <ol class="chapters" id="chapters">
         <li><button type="button" data-t="0"><time>0:00</time>The route draws itself: the launch screen</button></li>
-        <li><button type="button" data-t="3"><time>0:03</time>The day's digest: everyone you follow, once</button></li>
-        <li><button type="button" data-t="10"><time>0:10</time>Kudos to everyone, in two taps</button></li>
-        <li><button type="button" data-t="15"><time>0:15</time>Comment ideas for Marta, from her run</button></li>
-        <li><button type="button" data-t="26"><time>0:26</time>The day's story, starring everyone</button></li>
+        <li><button type="button" data-t="1"><time>0:01</time>The day's digest: everyone you follow, once</button></li>
+        <li><button type="button" data-t="13"><time>0:13</time>Emoji comments for half the people waiting</button></li>
+        <li><button type="button" data-t="23"><time>0:23</time>Kudos to everyone, in two taps</button></li>
+        <li><button type="button" data-t="27"><time>0:27</time>Comment ideas for Marta, from her run</button></li>
+        <li><button type="button" data-t="35"><time>0:35</time>The day's story, starring everyone</button></li>
       </ol>
       <p class="note">Recorded from the real app in the Scriptable emulator, with invented athletes and the AI's answers scripted.</p>
     </div>
@@ -372,32 +379,36 @@ h2{font-weight:800;letter-spacing:0;text-transform:uppercase;font-size:clamp(40p
       <div class="stage" aria-hidden="true">
         <div class="phone"><div class="screens" id="story-screens">
           <img class="on" width="390" height="844" src="assets/screens/01-daily-digest.webp" alt="" data-s="0">
-          <img width="390" height="844" src="assets/screens/04-kudos-to-everyone.webp" alt="" data-s="1">
-          <img width="390" height="844" src="assets/screens/02-ai-comment-ideas.webp" alt="" data-s="2">
-          <img width="390" height="844" src="assets/screens/08-activity-details.webp" alt="" data-s="3">
+          <img width="390" height="844" src="assets/screens/19-emoji-comments.webp" alt="" data-s="1">
+          <img width="390" height="844" src="assets/screens/04-kudos-to-everyone.webp" alt="" data-s="2">
+          <img width="390" height="844" src="assets/screens/02-ai-comment-ideas.webp" alt="" data-s="3">
           <img width="390" height="844" src="assets/screens/06-days-story.webp" alt="" data-s="4">
           <img width="390" height="844" src="assets/screens/16-posting-assistant.webp" alt="" data-s="5">
+          <img width="390" height="844" src="assets/screens/20-ai-photo.webp" alt="" data-s="6">
         </div></div>
       </div>
       <ol class="steps" id="steps">
         <li class="step on" data-s="0"><time>Thursday, 7:30</time><h3>Everyone, once, on one page</h3>
           <p>Jonas follows forty runners and riders. The digest shows each of them once, with the day's activities, stats and photos, and who is still waiting for his kudos.</p>
           <img class="inline-shot" width="390" height="844" src="assets/screens/01-daily-digest.webp" alt="The daily digest: each person once, with their activities and stats" loading="lazy"></li>
-        <li class="step" data-s="1"><time>7:31</time><h3>Six kudos, two taps</h3>
+        <li class="step" data-s="1"><time>7:31</time><h3>An emoji for half of them</h3>
+          <p>Six friends still wait for his kudos. 😀 picks three of them at random, and Claude chooses an emoji comment that fits each activity: a headlamp, a mountain and a sunrise for Ines. He checks them and sends all three.</p>
+          <img class="inline-shot" width="390" height="844" src="assets/screens/19-emoji-comments.webp" alt="Emoji comments for three people waiting for kudos, each with its own emojis, and Send all 3" loading="lazy"></li>
+        <li class="step" data-s="2"><time>7:32</time><h3>Six kudos, two taps</h3>
           <p>Kudos to everyone gives each person one kudos, with a little celebration. Nobody gets six notifications from him.</p>
           <img class="inline-shot" width="390" height="844" src="assets/screens/04-kudos-to-everyone.webp" alt="Kudos sent to everyone, one each, with a celebration" loading="lazy"></li>
-        <li class="step" data-s="2"><time>7:33</time><h3>Something better than nice run</h3>
+        <li class="step" data-s="3"><time>7:33</time><h3>Something better than nice run</h3>
           <p>Marta set two PRs at sunrise. The comment ideas come from her stats, the weather, her photos and the comments already there.</p>
           <img class="inline-shot" width="390" height="844" src="assets/screens/02-ai-comment-ideas.webp" alt="AI comment ideas for one activity" loading="lazy"></li>
-        <li class="step" data-s="3"><time>7:36</time><h3>The whole run, without opening Strava</h3>
-          <p>Route map, every stat, PRs, weather and photos, one tap from the digest.</p>
-          <img class="inline-shot" width="390" height="844" src="assets/screens/08-activity-details.webp" alt="Activity details with route map, stats and photos" loading="lazy"></li>
         <li class="step" data-s="4"><time>Evening</time><h3>The day as a story</h3>
           <p>Everyone he follows stars in one short story of the day. Funnier, shorter or in Lithuanian is one tap.</p>
           <img class="inline-shot" width="390" height="844" src="assets/screens/06-days-story.webp" alt="The day as a story starring everyone followed" loading="lazy"></li>
         <li class="step" data-s="5"><time>Friday</time><h3>His own run, posted with a title</h3>
           <p>After his own run, the posting assistant suggests a title and description and saves them to Strava.</p>
           <img class="inline-shot" width="390" height="844" src="assets/screens/16-posting-assistant.webp" alt="Title and description ideas for his own run" loading="lazy"></li>
+        <li class="step" data-s="6"><time>Friday, later</time><h3>A poster from his photo</h3>
+          <p>The 📸 on his run opens AI redesign straight away. He picks a photo, adds a wish, a retro 80s poster with a funny quote, and taps Go. AI redesign needs an OpenAI key.</p>
+          <img class="inline-shot" width="390" height="844" src="assets/screens/20-ai-photo.webp" alt="Photo redesign for his run: a photo picked, the wish typed in, and Redesign my photo with Go" loading="lazy"></li>
       </ol>
     </div>
   </div>
@@ -426,11 +437,13 @@ h2{font-weight:800;letter-spacing:0;text-transform:uppercase;font-size:clamp(40p
     <img src="assets/cards/11-story-settings.webp" width="360" height="840" alt="Story instructions: your own instructions for the story, with one-tap tweaks" loading="lazy">
     <img src="assets/cards/12-ai-settings.webp" width="360" height="840" alt="AI settings: your own Claude or OpenAI key, any model, and the tokens used" loading="lazy">
     <img src="assets/cards/13-update-offer.webp" width="360" height="840" alt="Update offer: a new version shows its three best features; Later waits two days" loading="lazy">
-    <img src="assets/cards/14-dark-mode.webp" width="360" height="840" alt="Dark mode: the one-line Tiny layout: country, weather and 💬 on every line" loading="lazy">
+    <img src="assets/cards/14-dark-mode.webp" width="360" height="840" alt="Dark mode: the one-line Tiny layout: photo previews, country, weather and 💬" loading="lazy">
     <img class="wide" src="assets/cards/15-kudos-widget.webp" width="360" height="331" alt="Kudos widget: who is still waiting for your kudos today, on the Home Screen" loading="lazy">
     <img src="assets/cards/16-posting-assistant.webp" width="360" height="840" alt="Posting assistant: title and description ideas for your own run, saved to Strava" loading="lazy">
     <img src="assets/cards/17-clean-stats.webp" width="360" height="840" alt="Stats on your photo: your photo and the same photo with your run’s stats, side by side" loading="lazy">
     <img src="assets/cards/18-comic-wishes.webp" width="360" height="840" alt="Your comic, your plot: say what the AI-drawn comic should be about before a page is drawn" loading="lazy">
+    <img src="assets/cards/19-emoji-comments.webp" width="360" height="840" alt="Emoji comments: half the people waiting for kudos get an AI-picked emoji; you check, then send" loading="lazy">
+    <img src="assets/cards/20-ai-photo.webp" width="360" height="840" alt="AI photo in one tap: the 📸 on your run opens AI redesign: pick a photo, add a wish, tap Go" loading="lazy">
   </div>
 </section>
 
@@ -438,7 +451,7 @@ h2{font-weight:800;letter-spacing:0;text-transform:uppercase;font-size:clamp(40p
 <section class="install" id="install">
   <div class="wrap">
     <h2>Install in two minutes</h2>
-    <p class="lead" style="margin-top:18px">Strava Daily Digest runs inside Scriptable, a free app for iPhone and iPad. You also need a Strava account; comment ideas and the day's story need your own Claude or OpenAI key.</p>
+    <p class="lead" style="margin-top:18px">Strava Daily Digest runs inside Scriptable, a free app for iPhone and iPad. You also need a Strava account; comment ideas, emoji comments and the day's story need your own Claude or OpenAI key, and AI redesign of a photo needs an OpenAI key.</p>
     <div class="install-grid">
       <div>
         <ol class="how">
@@ -466,8 +479,8 @@ await eval("(async () => {" + code + "\n})()");</div></div></li>
     <h2>Your feed stays yours</h2>
     <ul>
       <li><b>Everything runs on your phone</b><span>No server in between. Settings live in Scriptable's folder in iCloud Drive.</span></li>
-      <li><b>Your Strava login stays in Scriptable</b><span>The same private browser storage as logging in to strava.com, and Log out of Strava ends it.</span></li>
-      <li><b>AI sees one activity, when you ask</b><span>Suggest sends that activity's details to the AI provider whose key you added, and nothing else.</span></li>
+      <li><b>Your Strava login stays in Scriptable</b><span>The same private browser storage as logging in to strava.com, and Log out of Strava ends it. Keep me logged in, experimental and off by default, keeps a copy in the iOS Keychain.</span></li>
+      <li><b>AI sees only what you ask about</b><span>Suggest sends one activity's details, and 😀 Emoji comments the activities it picked, to the AI provider whose key you added. Nothing runs in the background.</span></li>
       <li><b>Counts only if you say yes</b><span>Anonymous usage counts are off until you agree; your keys stay in the iOS Keychain.</span></li>
     </ul>
   </div>
@@ -501,7 +514,8 @@ await eval("(async () => {" + code + "\n})()");</div></div></li>
   //    shows it still, ready to tap. GrillIt's is the reference (a question, its recommended answer, the card filling up).
   var sd = $('#sd'), sgo = $('#sd-go'), sk = $('#sd-k'), sh = $('#sd-h'), sn = $('#sd-n');
   var SD = [
-    { k: 'Thursday, 29 October', h: '6 people, 10 activities', go: '👍 Kudos to everyone', n: '6' },
+    { k: 'Thursday, 29 October', h: '6 people, 10 activities', go: '😀 Emoji comments for half', n: '6' },
+    { k: 'Emoji comments', h: 'An emoji for each', go: '👍 Kudos to everyone', n: '6' },
     { k: 'Kudos to everyone', h: 'Six kudos, two taps', go: '✦ Comment ideas for Marta', n: '0' },
     { k: 'Comment for Marta', h: 'Ideas from her run', go: "The day's story", n: '0' },
     { k: "The day's story", h: 'Everyone in one story', go: 'Start again', n: '0' }
@@ -509,7 +523,7 @@ await eval("(async () => {" + code + "\n})()");</div></div></li>
   var sp = 0, sauto = !reduce, stimer = null;
   function sshow(n) { sp = n; sd.setAttribute('data-p', n); sk.textContent = SD[n].k; sh.textContent = SD[n].h; sgo.textContent = SD[n].go; sn.textContent = SD[n].n; }
   function spress() { sgo.classList.add('press'); setTimeout(function () { sgo.classList.remove('press'); }, 160); }
-  function stick() { if (!sauto) return; spress(); sshow((sp + 1) % SD.length); stimer = setTimeout(stick, sp >= 2 ? 3800 : 2600); }
+  function stick() { if (!sauto) return; spress(); sshow((sp + 1) % SD.length); stimer = setTimeout(stick, sp >= 3 ? 3800 : 2600); }
   function sstart() { clearTimeout(stimer); if (sauto) stimer = setTimeout(stick, 2200); }
   sgo.addEventListener('click', function () { sauto = false; clearTimeout(stimer); sshow((sp + 1) % SD.length); });
   $('#sd-replay').addEventListener('click', function () { clearTimeout(stimer); sshow(0); sstart(); });

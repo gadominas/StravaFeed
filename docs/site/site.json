@@ -2,17 +2,18 @@
   "url": "https://gadominas.github.io/StravaFeed/",
   "story": [
     "01-daily-digest",
+    "19-emoji-comments",
     "04-kudos-to-everyone",
     "02-ai-comment-ideas",
-    "08-activity-details",
     "06-days-story",
-    "16-posting-assistant"
+    "16-posting-assistant",
+    "20-ai-photo"
   ],
-  "poster": 13,
+  "poster": 16,
   "builtFor": {
-    "screens": "1.47.0",
-    "video": "1.47.0",
-    "film": "1.47.0",
-    "page": "1.47.0"
+    "screens": "1.50.1",
+    "video": "1.50.1",
+    "film": "1.50.1",
+    "page": "1.50.1"
   }
 }

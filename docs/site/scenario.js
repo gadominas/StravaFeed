@@ -336,11 +336,24 @@ const POST_IDEAS = {
   descriptions: ['8.1 km along the river before the town woke up. Kept it just under 5:00 /km.', 'Out over the bridge and back along the water. Clear and 4 °C, the best kind of cold.', 'Easy start, steady finish. The coffee tasted earned.'],
 };
 const STATS_DESIGN = { position: 'bottom-left', layout: 'stack', font: 'condensed', stats: [{ label: 'DIST', value: '8.1 km' }, { label: 'PACE', value: '4:57 /km' }, { label: 'TIME', value: '40:05' }] };
+// 😀 Emoji comments: one emoji-only comment for each activity picked (🔁 asks again with previous_suggestion), and
+// 😀 Emoji in the comment sheet: six options for one activity
+const EMOJI = {
+  9100101: ['🌅🚴‍♂️🌊', '💨🚴‍♂️🏅'], 9100102: ['🚲☕', '🏙️🚲👏'], 9100103: ['⚡🏅🏃‍♂️', '🌧️🏃‍♂️🔥'], 9100104: ['🏊‍♂️💦', '🌊👏'],
+  9100105: ['🏋️‍♀️💪', '🦵🔥'], 9100106: ['🌧️🏃‍♀️🌳', '☔🌅👏'], 9100107: ['🌅🏅🏅', '🌉☀️🙌'], 9100108: ['🔦⛰️🌄', '🌫️🏔️💪'],
+};
+const EMOJI_IDEAS = { 9100107: ['🌅🏃‍♀️', '🏅🏅🔥', '🌉✨', '☕🌄👏', '⚡🙌', '🌊💪'] };
 function aiReply(req) {
   const body = req.json() || {};
   const sys = String(body.system || '');
   let text = 'OK';
-  if (/list what is in them/.test(sys)) text = JSON.stringify(SEEN);
+  let facts = null; try { facts = JSON.parse(body.messages[0].content); } catch (e) {}
+  if (/emoji-only comments/.test(sys) && Array.isArray(facts)) {
+    const o = {};
+    facts.forEach((a, i) => { const e = EMOJI[a.id] || ['👏🔥', '🙌✨']; o[a.id] = a.previous_suggestion ? e[1] : e[0]; });
+    text = JSON.stringify(o);
+  } else if (/emoji-only comments/.test(sys)) text = JSON.stringify(EMOJI_IDEAS[9100107]);
+  else if (/list what is in them/.test(sys)) text = JSON.stringify(SEEN);
   else if (/You write one story/.test(sys)) text = JSON.stringify(STORY);
   else if (/You write the title and the description for the user's own Strava activity/.test(sys)) text = JSON.stringify(POST_IDEAS);
   else if (/You design how a sports activity's statistics are drawn/.test(sys)) text = JSON.stringify(STATS_DESIGN);
@@ -355,6 +368,7 @@ function aiReply(req) {
 const aiRoute = (shot) => async (req) => {
   const sys = String((req.json() || {}).system || '');
   if (shot.slowScan && /list what is in them/.test(sys)) await sleep(shot.slowScan);
+  if (/emoji-only comments/.test(sys)) await sleep(shot.emojiDelay == null ? 1500 : shot.emojiDelay);   // "Picking emojis…" shows
   return aiReply(req);
 };
 
@@ -378,9 +392,9 @@ function usageFile() {
 
 // ───────── releases: the repository's own, plus a newer one only for the update sheet ─────────
 const RELEASES = JSON.parse(fs.readFileSync(path.join(ROOT, 'releases.json'), 'utf8'));
-// The update sheet shows a real release to a copy of the script one version older: the newest one with three highlights,
-// served as the newest (a small fix release on top would only show one).
-const SHOWCASE = RELEASES.releases.findIndex((r) => (r.highlights || []).length >= 3);
+// The update sheet shows a real release to a copy of the script one version older: the newest feature release (x.y.0)
+// with three highlights, served as the newest (a fix release on top would show fixes, not features).
+const SHOWCASE = RELEASES.releases.findIndex((r) => (r.highlights || []).length >= 3 && /\.0$/.test(r.version));
 const RELEASES_SHOWN = Object.assign({}, RELEASES, { releases: RELEASES.releases.slice(Math.max(0, SHOWCASE)) });
 const OLDER_SCRIPT = path.join(ROOT, 'docs', 'site', 'raw', 'Strava Daily Digest-previous.js');
 function previousScript() {
@@ -469,6 +483,7 @@ module.exports = {
       keychain: {
         'strava-digest-athlete-id': ME,                               // remembered athlete: straight to the feed, no login page
         STRAVA_DIGEST_ANTHROPIC_KEY: 'sk-ant-demo-0000000000001234',  // fake
+        'strava-digest-comment-request': JSON.stringify({ method: 'POST', enc: 'json', ct: 'application/json', url: 'https://www.strava.com/feed/activity/{{ID}}/comment', body: '{"text":"{{TEXT}}"}' }),
         ...(shot.openaiKey ? { STRAVA_DIGEST_OPENAI_KEY: 'sk-demo-openai-0000000000005678' } : {}),   // fake: Drawn by AI needs one
       },
       // a photo from Photos for the posting assistant (the tests' lake, invented for them)
@@ -489,6 +504,8 @@ module.exports = {
         { match: /strava\.com\/robots\.txt/, respond: { body: 'User-agent: *\nDisallow:\n', contentType: 'text/plain' } },
         { match: /strava\.com\/dashboard\/feed\?/, respond: async () => { if (feedDelay) await sleep(feedDelay); return { json: feedPage() }; } },
         { match: /strava\.com\/feed\/activity\/\d+\/kudo$/, respond: async () => { await sleep(120); return { json: {} }; } },
+        // posting a comment, with the request the app learned (keychain below)
+        { match: (url, req) => /strava\.com\/feed\/activity\/\d+\/comment$/.test(url) && (req.method || 'GET') !== 'GET', respond: async () => { await sleep(260); return { json: { ok: true } }; } },
         { match: /strava\.com\/feed\/activity\/(\d+)\/kudos/, respond: (req) => { const id = /activity\/(\d+)/.exec(req.url)[1]; const a = ACTS.find((x) => String(x.id) === id) || { kudos: 0 }; return { json: { athletes: KUDOERS.slice(0, Math.min(a.kudos, KUDOERS.length)).map(person) } }; } },
         { match: /strava\.com\/(feed\/activity|activities)\/(\d+)\/comments/, respond: (req) => { const id = /\/(\d+)\/comments/.exec(req.url)[1];
           return { json: { comments: (MY_COMMENTS[id] || FRIEND_COMMENTS[id] || []).map((c) => ({ id: c.id, text: c.text, athlete: person(c.who), createdAt: new Date(NOW - c.ago).toISOString(), reactionCount: c.likes, hasReacted: !!c.liked })) } }; } },
@@ -528,7 +545,7 @@ module.exports = {
         }));
       } },
     { id: '04-kudos-to-everyone', label: 'Kudos to everyone', caption: 'Two taps give each person one kudos, with a little celebration.',
-      run: async (h) => { await h.tap('.allk', { after: 350 }); await h.tap('.allk', { after: 0 }); await h.wait(3300); }, after: 0 },
+      run: async (h) => { await h.tap('.allk:not(.emo)', { after: 350 }); await h.tap('.allk:not(.emo)', { after: 0 }); await h.wait(3300); }, after: 0 },
     { id: '05-photo-scan', label: 'Sees what’s in the photos', caption: 'While ideas are written, what the photos show rises up as emojis.', slowScan: 6000,
       run: async (h) => {
         await h.tap('.act[data-id="9100107"] [data-act="toggle-comment"]', { after: 600 });
@@ -553,7 +570,7 @@ module.exports = {
     { id: '12-ai-settings', label: 'AI settings', caption: 'Your own Claude or OpenAI key, any model, and the tokens used.',
       run: async (h) => { await h.tap('[data-act="settings"]', { after: 900 }); await h.tap('#cfgsheet [data-act="ai-open"]', { after: 900 }); await h.scrollEl('#aisheet', 115); } },
     { id: '13-update-offer', label: 'Update offer', caption: 'A new version shows its three best features; Later waits two days.', script: previousScript(), settle: 3600 },
-    { id: '14-dark-mode', label: 'Dark mode', caption: 'The one-line Tiny layout: country, weather and 💬 on every line.', dark: true, density: 'tiny' },
+    { id: '14-dark-mode', label: 'Dark mode', caption: 'The one-line Tiny layout: photo previews, country, weather and 💬.', dark: true, density: 'tiny' },
     { id: '15-kudos-widget', label: 'Kudos widget', caption: 'Who is still waiting for your kudos today, on the Home Screen.', widget: 'medium' },
     { id: '16-posting-assistant', label: 'Posting assistant', caption: 'Title and description ideas for your own run, saved to Strava.',
       run: async (h) => {
@@ -576,6 +593,20 @@ module.exports = {
         await h.tap('#storysheet [data-act="story-image"]', { after: 700 });
         await h.tap('#cpick .cpai', { after: 700 });
         await h.tap('#cpick [data-cwidea="0"]', { after: 400 });
+        await h.eval(() => { if (document.activeElement) document.activeElement.blur(); });
+      } },
+    { id: '19-emoji-comments', label: 'Emoji comments', caption: 'Half the people waiting for kudos get an AI-picked emoji. You check, then send.',
+      run: async (h) => {
+        await h.tap('[data-act="emoji-open"]', { after: 400 });
+        await h.page.waitForFunction(() => document.querySelectorAll('#esheet .emrow').length && !document.querySelector('#esheet .emrow.load'), null, { timeout: 15000 });
+        await h.wait(500);
+      } },
+    { id: '20-ai-photo', label: 'AI photo in one tap', caption: 'The 📸 on your run opens AI redesign: pick a photo, add a wish, tap Go.', photos: true, openaiKey: true,
+      run: async (h) => {
+        await h.tap('#mine .mph[data-act="mine-photo"]', { after: 1500 });
+        await h.tap('#msheet [data-act="photo-pick"][data-src="library"]', { after: 1800 });
+        await h.tap('#msheet [data-phidea="0"]', { after: 300 });
+        await h.tap('#msheet [data-phidea="6"]', { after: 300 });
         await h.eval(() => { if (document.activeElement) document.activeElement.blur(); });
       } },
   ],

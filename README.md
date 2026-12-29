@@ -30,16 +30,16 @@ Log in to Strava. Open today's page. Cheer your friends.
 ## See it in action
 
 <p align="center">
-  <a href="docs/media/intro.mp4"><img src="docs/media/intro-card.webp" width="31%" alt="Strava Daily Digest in action: the day's digest, kudos to everyone in two taps, AI comment ideas for one run, then the day's story"></a>
+  <a href="docs/media/intro.mp4"><img src="docs/media/intro-card.webp" width="31%" alt="Strava Daily Digest in action: the day's digest, emoji comments picked by AI for three people, kudos to everyone in two taps, AI comment ideas for one run, then the day's story"></a>
 </p>
-<p align="center"><a href="docs/media/intro.mp4"><b>▶ Watch the full intro</b></a> (0:36)</p>
+<p align="center"><a href="docs/media/intro.mp4"><b>▶ Watch the full intro</b></a> (0:45)</p>
 <p align="center">Or take the tour, with a feed you can cheer yourself, on the <a href="https://gadominas.github.io/StravaFeed/"><b>Strava Daily Digest site</b></a>.</p>
 
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/01-daily-digest.png" width="31%" alt="The digest for today: a header with the day switcher and a kudos-to-all button, your own activities on top, then the first athlete waiting for kudos with stats, heart rate, weather, PRs and photos">
-  <img src="docs/screenshots/02-ai-comment-ideas.png" width="31%" alt="The comment sheet for a friend's sunrise run, Post in its header, three ideas by Claude with the emojis it spotted, and the tone, language and new-ideas row below">
+  <img src="docs/screenshots/01-daily-digest.png" width="31%" alt="The digest for today: a header with the day switcher, a kudos-to-all button and the 😀 emoji comments button, your own activities on top with a 📸 on each, then the first athlete waiting for kudos with stats, heart rate, weather, PRs and photos">
+  <img src="docs/screenshots/02-ai-comment-ideas.png" width="31%" alt="The comment sheet for a friend's sunrise run, Post in its header, a 😀 Emoji button, three ideas by Claude with the emojis it spotted, and the tone, language and new-ideas row below">
   <img src="docs/screenshots/03-story-comic.png" width="31%" alt="The day's story as comic pages: a sun-burst cover titled The Great Thursday Relay with everyone starring, then a page with a caption box, a sunrise photo and a BAM! burst">
 </p>
 <p align="center">
@@ -58,14 +58,18 @@ Log in to Strava. Open today's page. Cheer your friends.
   <img src="docs/screenshots/12-ai-settings.png" width="31%" alt="AI settings: the Claude key in use shown masked, the model picker, the OpenAI card without a key, and the start of token usage">
 </p>
 <p align="center">
-  <img src="docs/screenshots/13-update-offer.png" width="31%" alt="The update sheet for version 1.45.0, Your comic, your plot, with three highlights, Update now and Later, remind me in 2 days">
-  <img src="docs/screenshots/14-dark-mode.png" width="31%" alt="The digest in dark mode with the Tiny layout: one line per athlete with a country flag, the weather, a comment button and a round kudos button">
+  <img src="docs/screenshots/13-update-offer.png" width="31%" alt="The update sheet for version 1.50.0, Emojis, photo previews and staying logged in, with three highlights, Update now and Later, remind me in 2 days">
+  <img src="docs/screenshots/14-dark-mode.png" width="31%" alt="The digest in dark mode with the Tiny layout: one line per athlete with a country flag, the weather, a comment button, a photo preview with its count and a round kudos button">
   <img src="docs/screenshots/15-kudos-widget.png" width="31%" alt="The medium kudos widget: 6 people waiting, with Jonas, Tomas and Ada listed with their sports">
 </p>
 <p align="center">
   <img src="docs/screenshots/16-posting-assistant.png" width="31%" alt="The posting assistant on your Morning Run: five title ideas with River path, sub 5 picked, three description ideas, and Save to Strava">
   <img src="docs/screenshots/17-clean-stats.png" width="31%" alt="Stats on a photo: Clean stats chosen, the original lake photo beside the same photo with distance, pace and time, and a box for your wishes">
   <img src="docs/screenshots/18-comic-wishes.png" width="31%" alt="Drawn by AI asks how the comic should go: Detective noir: who stole the kudos? typed in, more ideas to tap, and Draw the comic">
+</p>
+<p align="center">
+  <img src="docs/screenshots/19-emoji-comments.png" width="31%" alt="Emoji comments: 3 of 6 people waiting for your kudos picked at random, each with emojis chosen by Claude for their activity, buttons to swap, leave out or send one, and Send all 3">
+  <img src="docs/screenshots/20-ai-photo.png" width="31%" alt="Photo redesign opened from the 📸 on your Morning Run: a photo picked, the wish Retro 80s poster, add a funny quote, Redesign my photo with Go, and more ideas to tap">
 </p>
 
 ## Highlights
