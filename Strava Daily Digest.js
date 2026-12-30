@@ -153,7 +153,7 @@ const AI_INVITE = {
 };
 
 // This build's version. When releasing, bump it and add a matching entry to releases.json (see docs/RELEASING.md).
-const VERSION = '1.51.0';
+const VERSION = '1.52.0';
 const APP_ID = 'stravafeed';   // unique per app, never changes
 
 // ───────── Blueprints ─────────
@@ -544,7 +544,7 @@ async function main() {
       if (icloudNote) { icloudNote = false; js(`window.toast && toast(${JSON.stringify("Some of your data is still coming from iCloud. Nothing will be saved until you reopen Daily Digest.")})`); }
       else if (repairNote) { repairNote = false; js(`window.toast && toast(${JSON.stringify("Some of your data couldn't be read, so Daily Digest kept a copy and started it fresh.")})`); }
       enrich(acts, token, +dayStart, +dayEnd).catch(e => console.warn('Details: ' + e));
-      fillMine(token).catch(e => console.warn('Your activities: ' + e));
+      fillMine(token).catch(e => console.warn('Your activities: ' + e)).then(() => lookForEmojis(token)).catch(e => startLog('emoji dates: ' + (e.message || e)));
     } catch (e) {
       if (token !== viewToken) return;
       await ui.loadHTML(page(`${appHeader(daysBack, 0, 0)}<div class="center">${esc(e.message || e)}<br><br><button class="ghost" data-act="refresh">Try again</button></div>`));
@@ -564,6 +564,51 @@ async function main() {
     if (token !== viewToken || closed) return;
     await js(`window.__patchMine(${JSON.stringify(mineHtml(mineList()))})`);
     if (notesFromFeed(feed)) await js(`window.__people(${JSON.stringify(peopleNotes)})`);   // yesterday's emoji comments
+  }
+
+  // Emoji comments sent before the app kept dates, or from the Strava app: asks for the comments themselves, quietly.
+  // Once a day it goes back five days (the longest 🕓); otherwise only what is new, and today's and yesterday's again after 3 hours.
+  let looking = false;
+  async function lookForEmojis(token) {
+    if (looking || closed || !feed || !dataLoaded) return;
+    looking = true;
+    const stop = () => closed || token !== viewToken, today = dayKey(new Date()), deep = emojiSeen.deep !== today;
+    let read = 0, withAny = 0; const before = JSON.stringify(peopleNotes);
+    try {
+      let mine = feed.myName(); const me = String(feed.me() || '');
+      if (!mine) { try { mine = ((await sx(`__SD.whoAmI(${JSON.stringify(me)})`, cfg('pageWait') * 1000)) || {}).name || ''; } catch (e) {} }
+      const from = +dayBounds(deep ? 5 : 1).dayStart, recent = +dayBounds(1).dayStart, now = Date.now();
+      if (deep && !feed.covers(from)) await feed.readBackTo(from, async () => {}, stop);
+      if (stop()) return;
+      const ids = emojiSeen.ids = emojiSeen.ids && typeof emojiSeen.ids === 'object' ? emojiSeen.ids : {};
+      for (const k of Object.keys(ids)) if (now - ids[k] > 14 * 864e5) delete ids[k];
+      const todo = feed.all().filter(a => String(a.athleteId || '') !== me && a.ts >= from && daysSince((peopleNotes[personKey(a)] || {}).at) !== 0 && (!ids[a.id] || (a.ts >= recent && now - ids[a.id] > 3 * 3600e3)));
+      for (let i = 0; i < todo.length; i += 8) {
+        if (stop()) return;
+        const part = todo.slice(i, i + 8);
+        let got = {};
+        try { got = (await sx(`__SD.commentsMany(${JSON.stringify(part.map(a => String(a.id)))}, 4)`, cfg('detailsWait') * 2000)) || {}; } catch (e) { continue; }
+        const counts = {};
+        for (const a of part) {
+          const list = got[a.id] || []; read++; ids[a.id] = now;
+          if (!list.length) continue;
+          withAny++;
+          feed.update(a.id, x => { if (list.length >= (x.cmts || []).length) x.cmts = list; if (list.length > (x.comments || 0)) { x.comments = list.length; counts[a.id] = list.length; } });
+        }
+        const known = JSON.stringify(peopleNotes);
+        if (notesFromFeed(feed, mine) && known !== JSON.stringify(peopleNotes)) await js(`window.__people(${JSON.stringify(peopleNotes)})`);
+        if (Object.keys(counts).length) await js(`window.__counts(${JSON.stringify(counts)})`);
+        await pause(300);
+      }
+      if (deep) emojiSeen.deep = today;
+    } finally {
+      looking = false;
+      if (read) {
+        const was = JSON.parse(before), found = Object.keys(peopleNotes).filter(k => (peopleNotes[k].at || 0) > ((was[k] || {}).at || 0)).length;
+        startLog(`emoji dates: comments read on ${withAny} of ${read} activities${deep ? ', 5 days back' : ''}; ${found} new ${found === 1 ? 'date' : 'dates'}`);
+        if (withAny || read < 10) write('emoji-seen', emojiSeen);   // nothing readable at all: try again next time
+      }
+    }
   }
 
   async function enrich(acts, token, dayStart, dayEnd) {
@@ -665,11 +710,12 @@ async function main() {
           if (effect && effect !== settingsEffect) settingsEffect = settingsEffect === 'reload' ? 'reload' : effect;
           saveSettings();
         } else if (head === 'cfg') {
-          const before = cfg('daysInPicker');
+          const before = cfg('daysInPicker'), beforeLong = cfg('longRun');
           if (p.k === '*') settings.cfg = {};
           else if (p.reset) setCfg(p.k, null);
           else { const err = setCfg(p.k, p.v); if (err) throw new Error(err); }
           if (cfg('daysInPicker') !== before) { settingsEffect = settingsEffect || 'render'; daysBack = Math.min(daysBack, Math.max(0, cfg('daysInPicker') - 1)); }
+          if (cfg('longRun') !== beforeLong) settingsEffect = settingsEffect || 'render';   // the highlights are drawn with the page
           saveSettings();
         }
         msg = JSON.stringify(settingsState());
@@ -716,6 +762,14 @@ async function main() {
       if (ok) saveSnapshot(feed);   // the widget counts who is waiting
       const b = dayBounds(daysBack);
       await js(`window.__done(${JSON.stringify(p.req)}, ${ok}, ${JSON.stringify(ok ? JSON.stringify({ note, leftOut: leftOut(), order: groupByAthlete(feed.day(+b.dayStart, +b.dayEnd)).map(x => x.id) }) : 'your data is still coming from iCloud')})`);
+      return;
+    }
+    if (head === 'person-sent') {   // “I sent one today”: for what the app can't see
+      const id = String(p.id || ''), was = peopleNotes[id];
+      peopleNotes[id] = Object.assign({ rule: '' }, was, { name: String(p.name || (was && was.name) || '').slice(0, 80), at: Date.now(), text: '' });
+      const ok = !!id && savePeople();
+      if (!ok) { if (was) peopleNotes[id] = was; else delete peopleNotes[id]; }
+      await js(`window.__done(${JSON.stringify(p.req)}, ${ok}, ${JSON.stringify(ok ? JSON.stringify(peopleNotes[id]) : 'your data is still coming from iCloud')})`);
       return;
     }
     if (head === 'photo-dead') {   // the viewer couldn't open it, though others beside it did
@@ -2278,7 +2332,7 @@ const loadIssues = [];    // files that didn't arrive (iCloud too slow, or unrea
 // Kept on this iPhone (people.json). Emoji comments you wrote in the Strava app count as well, once the feed shows them.
 const PERSON_RULES = ['', 'emoji', 'all'];
 const personRule = (id) => (peopleNotes[id] || {}).rule || '';
-const onlyEmoji = (t) => { t = String(t || '').trim(); return !!t && !!t.match(EMOJI_RX) && !t.replace(EMOJI_RX, '').trim(); };
+const onlyEmoji = (t) => { t = String(t || '').trim(); return !!t && !!t.match(EMOJI_RX) && !t.replace(EMOJI_RX, '').replace(/[\p{P}\p{Z}\s\uFE0E\uFE0F\u200D]/gu, ''); };   // “🔥🔥!” counts too
 function savePeople() {
   const old = Date.now() - 90 * 864e5;
   for (const k of Object.keys(peopleNotes)) { const n = peopleNotes[k]; if (!n || typeof n !== 'object' || (!n.rule && (n.at || 0) < old)) delete peopleNotes[k]; }
@@ -2290,12 +2344,12 @@ function noteEmoji(a, text, at) {   // true when it's newer than what was known
   peopleNotes[id] = Object.assign(n, { name: a.athleteName || n.name || '', at, text: emojiOnly(text, 6) });
   return true;
 }
-// Your own emoji comments in the feed that was read
-function notesFromFeed(feed) {
-  const me = String(feed.me() || ''), mine = feed.myName(); let changed = false;
+// Your own emoji comments in the feed that was read. The feed brings few comments, if any: lookForEmojis() reads the rest.
+function notesFromFeed(feed, myName = '') {
+  const me = String(feed.me() || ''), mine = feed.myName() || myName; let changed = false;
   for (const a of feed.all()) {
     if (String(a.athleteId || '') === me) continue;
-    for (const c of a.cmts || []) if (((c.athleteId && String(c.athleteId) === me) || (!c.athleteId && mine && nameMatches(c.name, mine))) && onlyEmoji(c.text)) changed = noteEmoji(a, c.text, Math.min(Date.now(), c.at || a.ts || a.start || 0)) || changed;
+    for (const c of a.cmts || []) if (((c.athleteId && me && String(c.athleteId) === me) || (mine && nameMatches(c.name, mine))) && onlyEmoji(c.text)) changed = noteEmoji(a, c.text, Math.min(Date.now(), c.at || a.ts || a.start || 0)) || changed;
   }
   if (changed) savePeople();
   return changed;
@@ -2344,17 +2398,20 @@ function keepBroken(fm, p, n, txt) {
 // settingsOk is set by loadSettings() (settings that were never read are never saved over).
 let settingsOk = false, dataLoaded = false;
 const write = (n, v) => {
-  if (n === "settings" ? !settingsOk : (["sent-comments", "people"].includes(n) && !dataLoaded)) return false;
+  if (n === "settings" ? !settingsOk : (["sent-comments", "people", "emoji-seen"].includes(n) && !dataLoaded)) return false;
   try { fm.writeString(P(n), JSON.stringify(v)); return true; } catch (e) { console.warn("Couldn't save " + n + ": " + e); return false; }
 };
 // Data is read in loadData(): the app shows its first screen before reading it, because iCloud can be slow.
 // The feed itself comes from Strava; the AI settings and usage are small local files (ai-configuration), read as before.
 let sentComments = [];   // comments you posted through the digest, newest first: the surest examples of your style
+let emojiSeen = {};      // { deep: the day the last days were looked through, ids: { activity: when its comments were read } }
 let peopleNotes = {};    // by athlete: { name, at, text (your last emoji comment), rule ('' | 'emoji' | 'all': what they're left out of) }
 async function loadData() {
   loadIssues.length = 0;   // loadRepaired is kept, so a damaged settings.json (read before this) still gets its toast
   sentComments = await load("sent-comments", []);
   if (!Array.isArray(sentComments)) sentComments = [];
+  emojiSeen = await load("emoji-seen", {});
+  if (!emojiSeen || typeof emojiSeen !== 'object' || Array.isArray(emojiSeen)) emojiSeen = {};
   peopleNotes = await load("people", {});
   if (!peopleNotes || typeof peopleNotes !== 'object' || Array.isArray(peopleNotes)) peopleNotes = {};
   dataLoaded = loadIssues.length === 0;   // anything missing: show what we have, save nothing over it
@@ -2508,6 +2565,7 @@ const CONFIG = [
     { k: "detailsWait", label: "Time limit per activity page", unit: "s", def: 30, min: 10, max: 60, step: 5 },
   ]],
   ["Digest", [
+    { k: "longRun", label: "🏃 Highlight runs from", help: "The distance of a run this long or longer stands out. 0 turns it off", unit: "km", def: 10, min: 0, max: 100, step: 1 },
     { k: "daysInPicker", label: "Days in the header", help: "Today, yesterday and further back", unit: "days", def: 2, min: 1, max: 7, step: 1 },
   ]],
   ["Comments", [
@@ -2913,6 +2971,14 @@ const EARLY = {
   5: { icon: '🌙', label: '5 AM club', cls: 'e5' },
   6: { icon: '🌅', label: '6 AM club', cls: 'e6' },
 };
+// A long run: its distance stands out in every layout, from the number of km in Settings (what you read counts: 9.96 shows as 10.0)
+function longRun(a) {
+  const from = Number(cfg('longRun')) || 0;
+  if (!from || !a.km || !/run/i.test(a.type || '')) return false;
+  const km = /^mi/i.test(a.km.unit) ? a.km.value * 1.609344 : a.km.value;
+  return Math.round(km * 10) / 10 >= from;
+}
+const longLabel = () => `${cfg('longRun')}K+`;
 const early = a => (a.clock ? EARLY[a.clock.h] : null) || null;
 const fmtClock = c => `${String(c.h).padStart(2, '0')}:${String(c.m).padStart(2, '0')}`;
 
@@ -4374,7 +4440,7 @@ function scanNote(scan) {
 // What's inside an activity, as small chips: distance (or time), achievements, photos.
 function actIndicators(a) {
   const out = [];
-  if (a.km) out.push(`<span class="ic">📏 ${esc(a.km.value.toFixed(1))} ${esc(a.km.unit)}</span>`);
+  if (a.km) out.push(`<span class="ic${longRun(a) ? ' long' : ''}">📏 ${esc(a.km.value.toFixed(1))} ${esc(a.km.unit)}</span>`);
   else { const t = (a.stats || []).find(x => RX.time.test(x.label)); if (t) out.push(`<span class="ic">⏱ ${esc(t.value)}</span>`); }
   const pace = (a.stats || []).find(x => RX.pace.test(x.label));
   if (pace) out.push(`<span class="ic">👟 ${esc(pace.value)}</span>`);
@@ -4388,7 +4454,7 @@ function actIndicators(a) {
 function personIndicators(p) {
   const out = [], ach = p.acts.reduce((n, a) => n + Math.max(a.ach.total || 0, a.ach.prs || 0), 0);
   const prs = p.acts.some(a => a.ach.prs);   // photos have their own preview button (tinyPhotos)
-  if (p.total) out.push(`<span class="ic">📏 ${esc(p.total)}</span>`);
+  if (p.total) out.push(`<span class="ic${p.acts.some(longRun) ? ' long' : ''}">📏 ${esc(p.total)}</span>`);
   else { const t = (p.primary.stats || []).find(x => RX.time.test(x.label)); if (t) out.push(`<span class="ic">⏱ ${esc(t.value)}</span>`); }
   const pace = (p.primary.stats || []).find(x => RX.pace.test(x.label));
   if (pace) out.push(`<span class="ic" title="${esc(pace.value)}">👟 ${esc(String(pace.value).replace(/\s*\/\s*\w+$/, ''))}</span>`);   // Tiny is tight: 4:38 rather than 4:38 /km
@@ -4513,10 +4579,12 @@ function actHtml(a, p) {
     : (a.clock ? `<span class="clk">${fmtClock(a.clock)}</span>` : esc(fallback));
   const meta = [when, esc(a.location)].filter(Boolean).join(', ');
   const e = early(a);
-  const stats = a.stats.map(s => `<div class="st"><b>${esc(s.value)}</b><small>${esc(s.label)}</small></div>`).join('')
+  const long = longRun(a);
+  const stats = a.stats.map(s => `<div class="st${long && RX.dist.test(s.label) ? ' long' : ''}"><b>${esc(s.value)}</b><small>${esc(s.label)}</small></div>`).join('')
     + (a.hr && !a.hrInStats ? `<div class="st hr"><b>${esc(a.hr)}</b><small>Heart rate</small></div>` : '');
   const badges = [];
   if (e) badges.push(`<span class="early ${e.cls}">${e.icon} ${e.label}</span>`);
+  if (long) badges.push(`<span class="early lr">🏃 ${esc(longLabel())}</span>`);
   { const w = weatherChip(a); if (w) badges.push(`<span class="early wx" title="${esc(w.label)}">${w.e} ${esc(w.label.replace(/^Weather, /, ''))}</span>`); }
   if (a.ach.prs) badges.push(`<span class="pr">🏆 ${a.ach.prs} PR${a.ach.prs > 1 ? 's' : ''}</span>`);
   if (a.ach.total > (a.ach.prs || 0)) badges.push(`<span class="pr soft">${a.ach.total} achievement${a.ach.total > 1 ? 's' : ''}</span>`);
@@ -4782,6 +4850,7 @@ button.all{width:100%;margin:0 0 14px;padding:12px}
 .prule small{display:block;color:var(--mut);font-size:13px;line-height:1.35}
 .prule.on{box-shadow:inset 0 0 0 2px var(--accent)}
 .prule:disabled{opacity:.6}
+.psent{width:100%;padding:12px}
 .emctl .emshare button{padding:8px 4px;font-size:13px}
 .emnew{flex:none;white-space:nowrap}
 .emlist{display:flex;flex-direction:column}
@@ -4842,6 +4911,8 @@ body.loading .loadst{display:block}
 .early.e4{background:linear-gradient(135deg,#070b1f,#2a1d5e);box-shadow:inset 0 0 0 1px #6c5ce7}
 .early.e5{background:linear-gradient(135deg,#1c2a6e,#8a3f8f)}
 .early.e6{background:linear-gradient(135deg,#f9a826,#f2541b)}
+.early.lr,.st.long b{background:linear-gradient(135deg,#0b6e55,#0f8a68);color:#fff}
+.st.long b{justify-self:start;width:fit-content;border-radius:999px;padding:1px 10px;margin-left:-2px}
 .early.wx{background:var(--soft);color:var(--fg);font-weight:600}
 #lb{position:fixed;inset:0;z-index:50;background:#000;display:flex;flex-direction:column}
 #lb[hidden]{display:none}
@@ -5605,6 +5676,8 @@ body.loading .person{opacity:.45}
 .person.tiny .pn .ind{margin-top:3px;flex-wrap:nowrap;overflow:hidden;gap:10px}
 .person.tiny .ic{background:none;padding:0;color:var(--mut)}
 .person.tiny .ic.gold{color:var(--gold)}
+.person.tiny .ic.long,.ic.long{background:linear-gradient(135deg,#0b6e55,#0f8a68);color:#fff}
+.person.tiny .ic.long{padding:0 8px 0 5px}
 .person.tiny .tline{margin-top:1px}
 .person.tiny .pn > b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* the early-riser club sits on the photo's lower edge, in the room the header already has around it */
@@ -6183,7 +6256,15 @@ function emoMarks(pid){
   document.querySelectorAll('.echip[data-epid="'+q+'"]').forEach(function(b){ b.textContent=b.classList.contains('long')?m.l:m.s||'😀'; b.setAttribute('aria-label','Emoji comments for '+(b.dataset.first||'them')+': '+m.l); });
   document.querySelectorAll('.tlast[data-tlast="'+q+'"]').forEach(function(b){ b.textContent=m.s; b.hidden=!m.s; });
 }
-window.__people=function(notes){ Object.keys(notes||{}).forEach(function(pid){ EMOP[pid]=notes[pid]; emoMarks(pid); }); if(EMO) emoRender(); };
+window.__people=function(notes){ Object.keys(notes||{}).forEach(function(pid){ EMOP[pid]=notes[pid]; emoMarks(pid); });
+  if(EMO){   // whoever turns out to have had one lately leaves the queue, unless you're sending
+    if(!EMO.sending&&EMO.wait){ var n=EMO.rows.length;
+      EMO.rows=EMO.rows.filter(function(r){ var d=emoDays(r.pid); return r.state==='sent'||r.state==='sending'||d===null||d>=EMO.wait; });
+      if(EMO.rows.length<n){ EMO.recent+=n-EMO.rows.length; EMO.total-=n-EMO.rows.length; EMO.armed=false; } }
+    emoRender(); }
+  if(PS) personRender();
+};
+window.__counts=function(c){ Object.keys(c||{}).forEach(function(id){ document.querySelectorAll('.act[data-id="'+CSS.escape(id)+'"] .cc').forEach(function(e){ if(c[id]>(+e.textContent||0)) e.textContent=c[id]; }); }); };
 // ── one person: the last emoji comment, and what they're left out of ──
 var PS=null, PRULES=[['','👍😀','Kudos and emojis','Part of 👍 All and of 😀 emoji comments'],['emoji','👍','Kudos only','Never picked for an emoji comment'],['all','🚫','Neither','Left out of 👍 All and of emojis. You can still tap their own 👍 or 💬']];
 function personOpen(pid,name){
@@ -6200,7 +6281,15 @@ function personRender(){
   var ov=document.getElementById('psheet'); if(!PS||!ov) return;
   var n=EMOP[PS.pid]||{}, d=emoDays(PS.pid), rule=n.rule||'';
   ov.querySelector('.msh').innerHTML='<span class="emav">'+PS.av+'</span><div class="mtt"><b>'+escH(PS.name)+'</b><small>'+(d===null?'No emoji comment from you yet':'Last emoji comment: '+dayWord(d).toLowerCase()+(n.text?' '+escH(n.text):''))+'</small></div><button class="mbtn" data-act="person-close" aria-label="Close">✕</button>';
-  ov.querySelector('.msb').innerHTML=PRULES.map(function(r){ return '<button class="prule'+(rule===r[0]?' on':'')+'" data-act="person-rule" data-v="'+r[0]+'" aria-pressed="'+(rule===r[0])+'"'+(PS.busy?' disabled':'')+'><span class="pe" aria-hidden="true">'+r[1]+'</span><span class="pt"><b>'+r[2]+'</b><small>'+r[3]+'</small></span></button>'; }).join('');
+  ov.querySelector('.msb').innerHTML=PRULES.map(function(r){ return '<button class="prule'+(rule===r[0]?' on':'')+'" data-act="person-rule" data-v="'+r[0]+'" aria-pressed="'+(rule===r[0])+'"'+(PS.busy?' disabled':'')+'><span class="pe" aria-hidden="true">'+r[1]+'</span><span class="pt"><b>'+r[2]+'</b><small>'+r[3]+'</small></span></button>'; }).join('')+
+    (d===0?'':'<button class="ghost psent" data-act="person-sent"'+(PS.busy?' disabled':'')+'>😀 I already sent one today</button>');
+}
+function personSent(){   // the app can't see every comment: say so yourself, and the 🕓 counts from today
+  if(!PS||PS.busy) return; var P=PS; P.busy=true; personRender();
+  send('person-sent',{id:P.pid,name:P.name},function(ok,msg){
+    P.busy=false; if(!ok){ toast('Not saved: '+(msg||'unknown error')); if(PS===P) personRender(); return; }
+    var n={}; try{ n=JSON.parse(msg); }catch(e){} var o={}; o[P.pid]=n; if(PS===P) personClose(); window.__people(o); toast('Noted for '+P.name.split(' ')[0]);
+  });
 }
 function personRuleSet(rule){
   if(!PS||PS.busy) return; var P=PS; if(rule===emoRule(P.pid)) return personClose();
@@ -8124,6 +8213,7 @@ document.addEventListener('click',function(e){
   if(act==='emo-wait'&&EMO&&!EMO.sending){ EMO.wait=emoNextWait(EMO.wait); EMOJIWAIT=EMO.wait; if(SET&&SET.cfg) SET.cfg.emojiWait=EMO.wait; send('cfg',{k:'emojiWait',v:EMO.wait}); emoLoad(900); }
   if(act==='person') personOpen(t.dataset.epid,t.dataset.name);
   if(act==='person-close') personClose();
+  if(act==='person-sent') personSent();
   if(act==='person-rule') personRuleSet(t.dataset.v);
   if(act==='emo-share'&&EMO&&!EMO.busy&&!EMO.sending){ EMO.share=+t.dataset.v; EMOJISHARE=EMO.share; if(SET&&SET.cfg) SET.cfg.emojiShare=EMO.share; send('cfg',{k:'emojiShare',v:EMO.share}); emoLoad(); }
   if(act==='emo-all'&&EMO&&!EMO.sending) emoSendAll();

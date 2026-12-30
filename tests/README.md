@@ -70,6 +70,8 @@ against a pretend strava.com whose session can end and start again, and checks w
 
 23. **Emoji dates and people left out** (`23-people.js`): the last emoji comment is remembered per person and shown on their line and in the queue; 🕓 goes 1, 2, 3, 5 days, anyone, and quick taps ask the AI once; *Kudos only* and *Neither* from a name, the queue or Settings › People; the groups, 👍 All and the numbers follow.
 
+24. **Emoji dates from Strava, and long runs** (`24-emoji-dates-long-runs.js`): emoji comments the app didn't send are found in Strava's own comments, kept, and take people out of the queue; nothing is asked twice; “I already sent one today”; runs of 10 km or more are highlighted in every layout, and the number in Settings changes it.
+
 Sections 0 to 7 are in `app.test.js`; 8 and up are one file each in `tests/app/` (`{ n, title, run(browser, H) }`).
 They share `tests/lib/`:
 
