@@ -38,7 +38,7 @@ Log in to Strava. Open today's page. Cheer your friends.
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/01-daily-digest.png" width="31%" alt="The digest for today: a header with the day switcher, a kudos-to-all button and the 😀 emoji comments button, your own activities on top with a 📸 on each, then the first athlete waiting for kudos with stats, heart rate, weather, PRs and photos">
+  <img src="docs/screenshots/01-daily-digest.png" width="31%" alt="The digest for today: a header with the day switcher, a kudos-to-all button and the 😀 emoji comments button, your own activities on top with a 📸 on each, then the first athlete waiting for kudos with 😀 3d (her last emoji comment from you), stats, heart rate, weather, PRs and photos, and her 21.3 km highlighted with a 10K+ tag as a long run">
   <img src="docs/screenshots/02-ai-comment-ideas.png" width="31%" alt="The comment sheet for a friend's sunrise run, Post in its header, a 😀 Emoji button, three ideas by Claude with the emojis it spotted, and the tone, language and new-ideas row below">
   <img src="docs/screenshots/03-story-comic.png" width="31%" alt="The day's story as comic pages: a sun-burst cover titled The Great Thursday Relay with everyone starring, then a page with a caption box, a sunrise photo and a BAM! burst">
 </p>
@@ -59,7 +59,7 @@ Log in to Strava. Open today's page. Cheer your friends.
 </p>
 <p align="center">
   <img src="docs/screenshots/13-update-offer.png" width="31%" alt="The update sheet for version 1.50.0, Emojis, photo previews and staying logged in, with three highlights, Update now and Later, remind me in 2 days">
-  <img src="docs/screenshots/14-dark-mode.png" width="31%" alt="The digest in dark mode with the Tiny layout: one line per athlete with a country flag, the weather, a comment button, a photo preview with its count and a round kudos button">
+  <img src="docs/screenshots/14-dark-mode.png" width="31%" alt="The digest in dark mode with the Tiny layout: one line per athlete with a country flag, the weather, a comment button with the days since your last emoji comment, a photo preview with its count and a round kudos button; runs of 10 km or more have their distance highlighted">
   <img src="docs/screenshots/15-kudos-widget.png" width="31%" alt="The medium kudos widget: 6 people waiting, with Jonas, Tomas and Ada listed with their sports">
 </p>
 <p align="center">
@@ -68,7 +68,7 @@ Log in to Strava. Open today's page. Cheer your friends.
   <img src="docs/screenshots/18-comic-wishes.png" width="31%" alt="Drawn by AI asks how the comic should go: Detective noir: who stole the kudos? typed in, more ideas to tap, and Draw the comic">
 </p>
 <p align="center">
-  <img src="docs/screenshots/19-emoji-comments.png" width="31%" alt="Emoji comments: 3 of 6 people waiting for your kudos picked at random, each with emojis chosen by Claude for their activity, buttons to swap, leave out or send one, and Send all 3">
+  <img src="docs/screenshots/19-emoji-comments.png" width="31%" alt="Emoji comments: 3 of 6 people waiting for your kudos picked at random, with 🕓 No emoji for 2d, each with emojis chosen by Claude for their activity and when they last got an emoji from you, buttons to swap, leave out or send one, and Send all 3">
   <img src="docs/screenshots/20-ai-photo.png" width="31%" alt="Photo redesign opened from the 📸 on your Morning Run: a photo picked, the wish Retro 80s poster, add a funny quote, Redesign my photo with Go, and more ideas to tap">
 </p>
 

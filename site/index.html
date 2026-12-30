@@ -357,10 +357,10 @@ h2{font-weight:800;letter-spacing:0;text-transform:uppercase;font-size:clamp(40p
       <ol class="chapters" id="chapters">
         <li><button type="button" data-t="0"><time>0:00</time>The route draws itself: the launch screen</button></li>
         <li><button type="button" data-t="1"><time>0:01</time>The day's digest: everyone you follow, once</button></li>
-        <li><button type="button" data-t="13"><time>0:13</time>Emoji comments for half the people waiting</button></li>
-        <li><button type="button" data-t="23"><time>0:23</time>Kudos to everyone, in two taps</button></li>
+        <li><button type="button" data-t="12"><time>0:12</time>Emoji comments for half the people waiting</button></li>
+        <li><button type="button" data-t="22"><time>0:22</time>Kudos to everyone, in two taps</button></li>
         <li><button type="button" data-t="27"><time>0:27</time>Comment ideas for Marta, from her run</button></li>
-        <li><button type="button" data-t="35"><time>0:35</time>The day's story, starring everyone</button></li>
+        <li><button type="button" data-t="34"><time>0:34</time>The day's story, starring everyone</button></li>
       </ol>
       <p class="note">Recorded from the real app in the Scriptable emulator, with invented athletes and the AI's answers scripted.</p>
     </div>
@@ -389,10 +389,10 @@ h2{font-weight:800;letter-spacing:0;text-transform:uppercase;font-size:clamp(40p
       </div>
       <ol class="steps" id="steps">
         <li class="step on" data-s="0"><time>Thursday, 7:30</time><h3>Everyone, once, on one page</h3>
-          <p>Jonas follows forty runners and riders. The digest shows each of them once, with the day's activities, stats and photos, and who is still waiting for his kudos.</p>
-          <img class="inline-shot" width="390" height="844" src="assets/screens/01-daily-digest.webp" alt="The daily digest: each person once, with their activities and stats" loading="lazy"></li>
+          <p>Jonas follows forty runners and riders. The digest shows each of them once, with the day's activities, stats and photos, and who is still waiting for his kudos. Runs of 10 km or more stand out.</p>
+          <img class="inline-shot" width="390" height="844" src="assets/screens/01-daily-digest.webp" alt="The daily digest: each person once, with their activities and stats, and a 21.3 km run highlighted" loading="lazy"></li>
         <li class="step" data-s="1"><time>7:31</time><h3>An emoji for half of them</h3>
-          <p>Six friends still wait for his kudos. 😀 picks three of them at random, and Claude chooses an emoji comment that fits each activity: a headlamp, a mountain and a sunrise for Ines. He checks them and sends all three.</p>
+          <p>Six friends still wait for his kudos. 😀 picks three of them at random, and Claude chooses an emoji comment that fits each activity: a headlamp, a mountain and a sunrise for Ines. Nobody who got an emoji from him in the last two days is picked, and each line shows when the last one was. He checks them and sends all three.</p>
           <img class="inline-shot" width="390" height="844" src="assets/screens/19-emoji-comments.webp" alt="Emoji comments for three people waiting for kudos, each with its own emojis, and Send all 3" loading="lazy"></li>
         <li class="step" data-s="2"><time>7:32</time><h3>Six kudos, two taps</h3>
           <p>Kudos to everyone gives each person one kudos, with a little celebration. Nobody gets six notifications from him.</p>
@@ -442,7 +442,7 @@ h2{font-weight:800;letter-spacing:0;text-transform:uppercase;font-size:clamp(40p
     <img src="assets/cards/16-posting-assistant.webp" width="360" height="840" alt="Posting assistant: title and description ideas for your own run, saved to Strava" loading="lazy">
     <img src="assets/cards/17-clean-stats.webp" width="360" height="840" alt="Stats on your photo: your photo and the same photo with your run’s stats, side by side" loading="lazy">
     <img src="assets/cards/18-comic-wishes.webp" width="360" height="840" alt="Your comic, your plot: say what the AI-drawn comic should be about before a page is drawn" loading="lazy">
-    <img src="assets/cards/19-emoji-comments.webp" width="360" height="840" alt="Emoji comments: half the people waiting for kudos get an AI-picked emoji; you check, then send" loading="lazy">
+    <img src="assets/cards/19-emoji-comments.webp" width="360" height="840" alt="Emoji comments: AI-picked emojis for half the people waiting, not the same people every day" loading="lazy">
     <img src="assets/cards/20-ai-photo.webp" width="360" height="840" alt="AI photo in one tap: the 📸 on your run opens AI redesign: pick a photo, add a wish, tap Go" loading="lazy">
   </div>
 </section>
@@ -478,7 +478,7 @@ await eval("(async () => {" + code + "\n})()");</div></div></li>
   <div class="wrap">
     <h2>Your feed stays yours</h2>
     <ul>
-      <li><b>Everything runs on your phone</b><span>No server in between. Settings live in Scriptable's folder in iCloud Drive.</span></li>
+      <li><b>Everything runs on your phone</b><span>No server in between. Settings, the people you leave out and the dates of your emoji comments live in Scriptable's folder in iCloud Drive.</span></li>
       <li><b>Your Strava login stays in Scriptable</b><span>The same private browser storage as logging in to strava.com, and Log out of Strava ends it. Keep me logged in, experimental and off by default, keeps a copy in the iOS Keychain.</span></li>
       <li><b>AI sees only what you ask about</b><span>Each AI feature sends only what it needs, when you tap it: one activity for Suggest, the picked activities for 😀 Emoji comments, the day for the story, your photo for a redesign. It goes to the provider whose key you added.</span></li>
       <li><b>Counts only if you say yes</b><span>Anonymous usage counts are off until you agree; your keys stay in the iOS Keychain.</span></li>

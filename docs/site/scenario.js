@@ -468,6 +468,15 @@ module.exports = {
       [`${LOCAL}/strava-digest-ai-settings.json`]: { aiProvider: 'anthropic', ai: true, models: { anthropic: { at: NOW - 3 * H, list: [
         { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' }, { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' }, { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' }] } } },
       [`${LOCAL}/strava-digest-usage.json`]: usageFile(),
+      // When each person last got an emoji comment from you (people.json, 1.51.0): the 😀 under each name. Nobody waiting
+      // had one in the last 2 days (the 🕓 default), so the emoji sheet still picks three of the six.
+      [`${DOCS}/StravaFeed/people.json`]: {
+        2000106: { name: PEOPLE[2000106], at: NOW - 3 * DAY, text: '⛰️🔥', rule: '' },
+        2000102: { name: PEOPLE[2000102], at: NOW - 4 * DAY - 2 * H, text: '🏊‍♂️💪', rule: '' },
+        2000101: { name: PEOPLE[2000101], at: NOW - 6 * DAY, text: '🌅🚴‍♂️', rule: '' },
+        2000107: { name: PEOPLE[2000107], at: NOW - DAY, text: '🌧️🏃‍♂️', rule: '' },
+        2000108: { name: PEOPLE[2000108], at: NOW - 2 * DAY, text: '🍂🥾', rule: '' },
+      },
       // What the digest saved for the widget the last time it loaded today (saveSnapshot).
       [`${LOCAL}/stravafeed-widget.json`]: {
         date: '2026-10-29', waiting: 6, people: 8, prs: 4, early: 3, at: NOW - 35 * MIN,
@@ -595,7 +604,7 @@ module.exports = {
         await h.tap('#cpick [data-cwidea="0"]', { after: 400 });
         await h.eval(() => { if (document.activeElement) document.activeElement.blur(); });
       } },
-    { id: '19-emoji-comments', label: 'Emoji comments', caption: 'Half the people waiting for kudos get an AI-picked emoji. You check, then send.',
+    { id: '19-emoji-comments', label: 'Emoji comments', caption: 'AI-picked emojis for half the people waiting, not the same people every day.',
       run: async (h) => {
         await h.tap('[data-act="emoji-open"]', { after: 400 });
         await h.page.waitForFunction(() => document.querySelectorAll('#esheet .emrow').length && !document.querySelector('#esheet .emrow.load'), null, { timeout: 15000 });
