@@ -68,6 +68,8 @@ against a pretend strava.com whose session can end and start again, and checks w
 
 22. **Emoji ideas in the comment sheet** (`22-emoji-ideas.js`): six emoji-only ideas, also for someone who has your kudos; letters and repeats dropped; ↻ brings others; your own words stay in front; a failed ↻ keeps the ideas; emoji comments don't teach your style.
 
+23. **Emoji dates and people left out** (`23-people.js`): the last emoji comment is remembered per person and shown on their line and in the queue; 🕓 goes 1, 2, 3, 5 days, anyone, and quick taps ask the AI once; *Kudos only* and *Neither* from a name, the queue or Settings › People; the groups, 👍 All and the numbers follow.
+
 Sections 0 to 7 are in `app.test.js`; 8 and up are one file each in `tests/app/` (`{ n, title, run(browser, H) }`).
 They share `tests/lib/`:
 

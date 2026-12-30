@@ -153,7 +153,7 @@ const AI_INVITE = {
 };
 
 // This build's version. When releasing, bump it and add a matching entry to releases.json (see docs/RELEASING.md).
-const VERSION = '1.50.1';
+const VERSION = '1.51.0';
 const APP_ID = 'stravafeed';   // unique per app, never changes
 
 // ───────── Blueprints ─────────
@@ -527,6 +527,7 @@ async function main() {
         return showDay(false, booting);
       }
       acts.forEach(a => { if (details.has(a.id)) mergeDetails(a, details.get(a.id)); derive(a); });
+      notesFromFeed(feed);
       viewing = false;
       if (booting) { await status(`Ready: ${acts.length} ${acts.length === 1 ? 'activity' : 'activities'} to read`); await sleep(550); }
       storyDay = { dayStart, acts };   // what "The day's story" writes about
@@ -562,6 +563,7 @@ async function main() {
     await feed.readBackTo(+y.dayStart, async () => {}, () => token !== viewToken || closed);
     if (token !== viewToken || closed) return;
     await js(`window.__patchMine(${JSON.stringify(mineHtml(mineList()))})`);
+    if (notesFromFeed(feed)) await js(`window.__people(${JSON.stringify(peopleNotes)})`);   // yesterday's emoji comments
   }
 
   async function enrich(acts, token, dayStart, dayEnd) {
@@ -706,6 +708,16 @@ async function main() {
       await js(`window.__done(${JSON.stringify(p.req)}, ${ok}, ${JSON.stringify(msg)})`);
       return;
     }
+    if (head === 'person-rule') {   // 😀 what someone is left out of
+      const id = String(p.id || ''), rule = PERSON_RULES.includes(p.rule) ? p.rule : '', was = peopleNotes[id];
+      peopleNotes[id] = Object.assign({}, was, { name: String(p.name || (was && was.name) || '').slice(0, 80), rule });
+      const note = peopleNotes[id], ok = !!id && savePeople();
+      if (!ok) { if (was) peopleNotes[id] = was; else delete peopleNotes[id]; }
+      if (ok) saveSnapshot(feed);   // the widget counts who is waiting
+      const b = dayBounds(daysBack);
+      await js(`window.__done(${JSON.stringify(p.req)}, ${ok}, ${JSON.stringify(ok ? JSON.stringify({ note, leftOut: leftOut(), order: groupByAthlete(feed.day(+b.dayStart, +b.dayEnd)).map(x => x.id) }) : 'your data is still coming from iCloud')})`);
+      return;
+    }
     if (head === 'photo-dead') {   // the viewer couldn't open it, though others beside it did
       const u = String(p.url || '');
       if (/^https:\/\//.test(u)) { if (!deadPhotos.has(u)) startLog(`photos: the viewer couldn't open ${photoShape(u)}`); deadPhotos.add(u); if (p.id && feed.get(p.id)) feed.update(p.id, a => derive(a)); }
@@ -779,14 +791,17 @@ async function main() {
         const r = await postComment(sx, String(p.id), String(p.text || ''));
         ok = !!r.ok; msg = r.error || '';
         if (r.via) console.log('Comment sent via ' + r.via);
-        if (ok) { feed.update(p.id, a => { a.comments++; }); if (p.emoji === '1' || !String(p.text || '').replace(EMOJI_RX, '').trim()) track('emoji_comment_posted'); else { rememberSent(String(p.text || '').trim()); track('comment_posted'); } }   // emoji comments don't teach your style
+        if (ok) { feed.update(p.id, a => { a.comments++; }); if (p.emoji === '1' || onlyEmoji(p.text)) {
+          track('emoji_comment_posted');
+          const a = feed.get(p.id); if (a && noteEmoji(a, p.text, Date.now())) { savePeople(); await js(`window.__people(${JSON.stringify({ [personKey(a)]: peopleNotes[personKey(a)] })})`); }
+        } else { rememberSent(String(p.text || '').trim()); track('comment_posted'); } }   // emoji comments don't teach your style
       } else if (head === 'emoji-ideas') {
         // 😀 Emoji comments: the page picked the people (a random share of those waiting for your kudos)
         if (!aiKey()) msg = 'NEED_KEY';
         else {
           const me = String(feed.me() || '');
           const acts = String(p.ids || '').split(',').filter(Boolean).slice(0, 60).map(id => feed.get(id))
-            .filter(a => a && !a.hasKudoed && !(a.cmts || []).some(c => me && String(c.athleteId) === me));   // never one you've liked or commented on
+            .filter(a => a && !a.hasKudoed && !personRule(personKey(a)) && !(a.cmts || []).some(c => me && String(c.athleteId) === me));   // never one you've liked or commented on
           const em = acts.length ? await aiEmojis(acts, me, emojiOnly(p.avoid, 8)) : {};
           ok = true;
           msg = JSON.stringify({ by: PROVIDERS[aiSettings.aiProvider], items: acts.map(a => ({ id: String(a.id), who: a.athleteName || '', title: a.name || '', sport: emoji(a.type), emoji: em[a.id].emoji, ai: em[a.id].ai })) });
@@ -2259,6 +2274,43 @@ function startLog(msg) {
   } catch (e) {}
 }
 const loadIssues = [];    // files that didn't arrive (iCloud too slow, or unreadable): never written this run
+// ── People: when each last got an emoji comment from you, and who is left out of emojis or of kudos too ──
+// Kept on this iPhone (people.json). Emoji comments you wrote in the Strava app count as well, once the feed shows them.
+const PERSON_RULES = ['', 'emoji', 'all'];
+const personRule = (id) => (peopleNotes[id] || {}).rule || '';
+const onlyEmoji = (t) => { t = String(t || '').trim(); return !!t && !!t.match(EMOJI_RX) && !t.replace(EMOJI_RX, '').trim(); };
+function savePeople() {
+  const old = Date.now() - 90 * 864e5;
+  for (const k of Object.keys(peopleNotes)) { const n = peopleNotes[k]; if (!n || typeof n !== 'object' || (!n.rule && (n.at || 0) < old)) delete peopleNotes[k]; }
+  return write('people', peopleNotes);
+}
+function noteEmoji(a, text, at) {   // true when it's newer than what was known
+  const id = String(personKey(a)), n = peopleNotes[id] || {};
+  if (!at || (n.at || 0) >= at) return false;
+  peopleNotes[id] = Object.assign(n, { name: a.athleteName || n.name || '', at, text: emojiOnly(text, 6) });
+  return true;
+}
+// Your own emoji comments in the feed that was read
+function notesFromFeed(feed) {
+  const me = String(feed.me() || ''), mine = feed.myName(); let changed = false;
+  for (const a of feed.all()) {
+    if (String(a.athleteId || '') === me) continue;
+    for (const c of a.cmts || []) if (((c.athleteId && String(c.athleteId) === me) || (!c.athleteId && mine && nameMatches(c.name, mine))) && onlyEmoji(c.text)) changed = noteEmoji(a, c.text, Math.min(Date.now(), c.at || a.ts || a.start || 0)) || changed;
+  }
+  if (changed) savePeople();
+  return changed;
+}
+// Whole days on the calendar since a moment: yesterday evening is 1, whatever the hour
+const daysSince = (at) => at ? Math.max(0, Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 864e5)) : null;
+// The mark on a person: short for the Tiny 💬, long for the button. The page has the same two (emoMark).
+function emojiMark(id) {
+  const n = peopleNotes[id] || {}, d = daysSince(n.at);
+  if (n.rule === 'all') return { short: '🚫', long: '🚫 Left out' };
+  if (n.rule === 'emoji') return { short: '🚫', long: '😀 Off' };
+  return d === null ? { short: '', long: '😀 None yet' } : { short: `😀${d}d`, long: `😀 ${d === 0 ? 'Today' : d === 1 ? 'Yesterday' : d + ' days ago'}` };
+}
+const leftOut = () => Object.keys(peopleNotes).filter(id => personRule(id)).map(id => ({ id, name: peopleNotes[id].name || 'Someone', rule: personRule(id) })).sort((x, y) => x.name.localeCompare(y.name));
+
 const loadRepaired = [];  // files that arrived damaged: kept aside as <name>.broken-<time>.json, then started fresh
 async function load(n, def, waitMs = 10000) {
   const p = P(n);
@@ -2292,16 +2344,19 @@ function keepBroken(fm, p, n, txt) {
 // settingsOk is set by loadSettings() (settings that were never read are never saved over).
 let settingsOk = false, dataLoaded = false;
 const write = (n, v) => {
-  if (n === "settings" ? !settingsOk : (["sent-comments"].includes(n) && !dataLoaded)) return false;
+  if (n === "settings" ? !settingsOk : (["sent-comments", "people"].includes(n) && !dataLoaded)) return false;
   try { fm.writeString(P(n), JSON.stringify(v)); return true; } catch (e) { console.warn("Couldn't save " + n + ": " + e); return false; }
 };
 // Data is read in loadData(): the app shows its first screen before reading it, because iCloud can be slow.
 // The feed itself comes from Strava; the AI settings and usage are small local files (ai-configuration), read as before.
 let sentComments = [];   // comments you posted through the digest, newest first: the surest examples of your style
+let peopleNotes = {};    // by athlete: { name, at, text (your last emoji comment), rule ('' | 'emoji' | 'all': what they're left out of) }
 async function loadData() {
   loadIssues.length = 0;   // loadRepaired is kept, so a damaged settings.json (read before this) still gets its toast
   sentComments = await load("sent-comments", []);
   if (!Array.isArray(sentComments)) sentComments = [];
+  peopleNotes = await load("people", {});
+  if (!peopleNotes || typeof peopleNotes !== 'object' || Array.isArray(peopleNotes)) peopleNotes = {};
   dataLoaded = loadIssues.length === 0;   // anything missing: show what we have, save nothing over it
 }
 
@@ -2459,6 +2514,7 @@ const CONFIG = [
     { k: "styleComments", label: "Comments read to learn your style", help: "Your latest comments on Strava", unit: "comments", def: 20, min: 5, max: 50, step: 5 },
     { k: "suggestions", label: "✨ Comment ideas per tap", unit: "", def: 3, min: 1, max: 5, step: 1 },
     { k: "emojiShare", label: "😀 Emoji comments go to", help: "A random share of the people waiting for your kudos", unit: "%", def: 50, min: 10, max: 100, step: 10 },
+    { k: "emojiWait", label: "😀 Days between emoji comments", help: "The same person isn't picked again sooner. 0 is no limit. Also the 🕓 button in the emoji sheet", unit: "days", def: 2, min: 0, max: 14, step: 1 },
   ]],
   ["Widget", [
     { k: "widgetRefreshMin", label: "Ask iOS to refresh every", help: "iOS decides the exact timing", unit: "min", def: 15, min: 15, max: 120, step: 15 },
@@ -2521,6 +2577,7 @@ function settingsState() {
     defaultRules: DEFAULT_COMMENT_RULES, defaultStoryRules: DEFAULT_STORY_RULES, defaultPostRules: DEFAULT_POST_RULES, defaultOverlayRules: DEFAULT_OVERLAY_RULES, storyTweaks: STORY_TWEAKS, styleProfile: settings.styleProfile || "", styleMeta: settings.styleMeta || null,
     usageAvailable: usageAvailable(), usageStatus: usageStatus(),
     loginCookie: cookieState(),
+    leftOut: leftOut(),
   };
 }
 
@@ -2875,6 +2932,8 @@ function groupByAthlete(acts) {
     p.acts.sort((x, y) => (x.start || 0) - (y.start || 0));
     p.primary = p.acts.find(a => a.hasKudoed) || [...p.acts].sort((x, y) => score(y) - score(x))[0];
     p.kudoed = p.acts.some(a => a.hasKudoed);
+    p.rule = personRule(p.id);
+    p.skip = p.rule === 'all' && !p.kudoed;   // left out of kudos: in a group of their own, not waiting
     p.early = p.acts.map(early).filter(Boolean).sort((x, y) => x.cls.localeCompare(y.cls))[0] || null;
     p.latest = Math.max(...p.acts.map(a => a.start || 0));
     const units = new Set(p.acts.filter(a => a.km).map(a => a.km.unit));
@@ -2938,7 +2997,7 @@ function saveSnapshot(feed) {
     if (!feed.covers(+dayStart)) return;                 // today not fully read yet
     const acts = feed.day(+dayStart, +dayEnd);
     const people = groupByAthlete(acts);
-    const waiting = people.filter(p => !p.kudoed);
+    const waiting = people.filter(p => !p.kudoed && !p.skip);
     saveWidget({
       date: dayKey(dayStart),
       waiting: waiting.length, people: people.length,
@@ -4289,12 +4348,12 @@ const NIGHT_UNTIL = 6;
 function renderDigest({ dayStart, daysBack, scan, people, count, mine, night }) {
   const df = new DateFormatter(); df.dateFormat = 'EEEE, d MMMM';
   const summary = summaryText(people, count);
-  const open = people.filter(p => !p.kudoed && p.primary.canKudo).length;
-  const waiting = people.filter(p => !p.kudoed), given = people.filter(p => p.kudoed);
+  const open = people.filter(p => !p.kudoed && !p.skip && p.primary.canKudo).length;
+  const waiting = people.filter(p => !p.kudoed && !p.skip), skipped = people.filter(p => p.skip), given = people.filter(p => p.kudoed);
   const section = (title, list, cls) => list.length
     ? `<h2 class="sec ${cls}">${title}<span>${list.length}</span></h2>${list.map(personHtml).join('')}` : '';
   const body = people.length
-    ? section('Waiting for your kudos', waiting, 'todo') + section('Kudos given', given, 'given')
+    ? section('Waiting for your kudos', waiting, 'todo') + section('Kudos given', given, 'given') + section('Left out', skipped, 'skip')
     : `<div class="center"><svg class="idleMark" viewBox="0 0 240 240" role="img" aria-label="Daily Digest logo">${LOGO_PARTS}</svg>Nobody you follow has posted ${daysBack ? 'on that day' : 'yet today'}.<br><br><button class="ghost" data-act="refresh">Check again</button>${scanNote(scan)}</div>`;
   return page(`
     ${appHeader(daysBack, open, people.length)}
@@ -4382,9 +4441,9 @@ function countryOf(a) {
 const tinyCountry = (a) => { const c = countryOf(a); return c ? `<span class="tcty" title="${esc(c.name)}" aria-label="${esc(c.name)}">${c.flag}<span class="tcn"> ${esc(c.name)}</span></span>` : ''; };
 // Tiny rows: the weather (when Strava has it) above a 💬 that opens the comment sheet straight away.
 function tinySide(a) {
-  const w = weatherChip(a), first = esc(String(a.athleteName || '').split(/\s+/)[0] || 'them');
+  const w = weatherChip(a), first = esc(String(a.athleteName || '').split(/\s+/)[0] || 'them'), pid = String(personKey(a)), mark = emojiMark(pid).short;
   return `<span class="tside">${w ? `<span class="twx" role="img" aria-label="${esc(w.label)}" title="${esc(w.label)}">${w.e}${w.t ? `<i>${esc(w.t)}</i>` : ''}</span>` : ''}`
-    + `<button class="tcm" data-tcomment="${esc(a.id)}" aria-label="Comment on ${first}’s ${esc(a.name || a.type || 'activity')}">💬</button></span>`;
+    + `<button class="tcm" data-tcomment="${esc(a.id)}" aria-label="Comment on ${first}’s ${esc(a.name || a.type || 'activity')}">💬<i class="tlast" data-tlast="${esc(pid)}"${mark ? '' : ' hidden'}>${esc(mark)}</i></button></span>`;
 }
 // Tiny rows: the day's photos as a small preview above the ⌄; a tap opens them all full screen.
 function tinyPhotos(p) {
@@ -4426,18 +4485,20 @@ function personHtml(p) {
     ? `<span class="avw">${avatar}<span class="avtag ${p.early.cls}" role="img" aria-label="${esc(p.early.label)}" title="${esc(p.early.icon + ' ' + p.early.label)}">${esc(p.early.label.replace(/ club$/, ''))}</span></span>`
     : avatar;
   const sub = `${p.acts.length} ${p.acts.length > 1 ? 'activities' : 'activity'}${p.total ? `, ${esc(p.total)}` : ''}`;
+  const mark = emojiMark(p.id), first = esc(String(p.name || '').split(/\s+/)[0] || 'them');
+  const chip = (long) => `<button class="echip${long ? ' long' : ''}" data-act="person" data-epid="${pid}" data-first="${first}" aria-label="Emoji comments for ${first}: ${esc(mark.long)}">${esc(long ? mark.long : mark.short || '😀')}</button>`;
   const btn = p.primary.canKudo
     ? `<button class="kudo person-k${p.kudoed ? ' done' : ''}" data-kudo="${esc(p.primary.id)}" data-pid="${pid}"${p.kudoed ? ' disabled' : ''}>${p.kudoed ? '✓ Kudos given' : '👍 Kudos'}</button>`
     : '';
   if (settings.density === 'tiny') {   // one line per athlete; the full activities stay in the DOM for the details sheet and comments
     const a = p.primary;
-    return `<section class="person tiny" data-pid="${pid}" data-rank="${p.rank}" data-t="${p.rank === 0 ? p.firstEarly : p.latest}"${p.kudoed ? ' data-counted="1"' : ''}>
+    return `<section class="person tiny" data-pid="${pid}" data-rule="${p.rule || ''}" data-rank="${p.rank}" data-t="${p.rank === 0 ? p.firstEarly : p.latest}"${p.kudoed ? ' data-counted="1"' : ''}>
     <header>${face}<div class="pn" data-expandp="${pid}" role="button" aria-expanded="false"><b>${esc(p.name)}</b><span class="tline"><span class="ttx">${emoji(a.type)} ${esc(a.name || a.type || '')}${p.acts.length > 1 ? ` <span class="more">+${p.acts.length - 1} more</span>` : ''}</span>${tinyCountry(a)}</span><span class="ind">${personIndicators(p)}</span></div>${tinySide(a)}<span class="tmore">${tinyPhotos(p)}<span class="chev" data-expandp="${pid}" aria-hidden="true">⌄</span></span>${btn}</header>
-    <div class="tacts" hidden>${p.acts.map(x => actHtml(x, p)).join('')}</div>
+    <div class="tacts" hidden>${p.acts.map(x => actHtml(x, p)).join('')}<div class="pline"><small>Last emoji comment</small>${chip(true)}</div></div>
   </section>`;
   }
-  return `<section class="person" data-pid="${pid}" data-rank="${p.rank}" data-t="${p.rank === 0 ? p.firstEarly : p.latest}"${p.kudoed ? ' data-counted="1"' : ''}>
-    <header>${face}<div class="pn"><b>${esc(p.name)}</b><span>${sub}</span></div>${btn}</header>
+  return `<section class="person" data-pid="${pid}" data-rule="${p.rule || ''}" data-rank="${p.rank}" data-t="${p.rank === 0 ? p.firstEarly : p.latest}"${p.kudoed ? ' data-counted="1"' : ''}>
+    <header>${face}<div class="pn"><b>${esc(p.name)}</b><span class="psub"><span>${sub}</span>${chip(false)}</span></div>${btn}</header>
     ${p.acts.map(a => actHtml(a, p)).join('')}
   </section>`;
 }
@@ -4698,8 +4759,29 @@ button.all{width:100%;margin:0 0 14px;padding:12px}
 #esheet{position:fixed;inset:0;z-index:47;background:rgba(0,0,0,.5);display:flex;align-items:flex-end}
 #esheet[hidden]{display:none}
 #esheet .msb{gap:12px}
-.emctl{display:flex;gap:8px;align-items:center}
-.emctl .emshare{flex:1}
+.emctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.emctl .emshare{flex:1 0 100%}
+.emwait{flex:1;min-width:0;white-space:nowrap;background:var(--soft);color:var(--fg);font-size:14px}
+.emwait.on{box-shadow:inset 0 0 0 1.5px var(--accent)}
+.emav:empty{display:none}
+.emwho{flex:1;min-width:0;display:flex;align-items:center;gap:7px;padding:0;border-radius:10px;background:none;color:inherit;text-align:left;font-weight:400}
+.emtx .emlast{font-size:12px}
+.echip{padding:3px 9px;background:var(--soft);color:var(--mut);font-size:calc(12px * var(--ts));font-weight:600;white-space:nowrap;position:relative;flex:none}
+.echip::after{content:'';position:absolute;inset:-9px -4px}
+.pn .psub{display:flex;align-items:center;gap:8px;min-width:0}
+.pn .psub>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pline{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 2px 4px}
+.pline small{color:var(--mut)}
+#psheet{position:fixed;inset:0;z-index:52;background:rgba(0,0,0,.5);display:flex;align-items:flex-end}
+#psheet[hidden]{display:none}
+#psheet .msb{gap:10px;padding-bottom:calc(18px + env(safe-area-inset-bottom,0px))}
+.prule{display:flex;align-items:center;gap:12px;width:100%;padding:13px 14px;border-radius:14px;background:var(--card);color:var(--fg);text-align:left;font-weight:400}
+.prule .pe{flex:none;width:52px;white-space:nowrap;text-align:center;font-size:19px}
+.prule .pt{flex:1;min-width:0}
+.prule b{display:block;font-size:15.5px}
+.prule small{display:block;color:var(--mut);font-size:13px;line-height:1.35}
+.prule.on{box-shadow:inset 0 0 0 2px var(--accent)}
+.prule:disabled{opacity:.6}
 .emctl .emshare button{padding:8px 4px;font-size:13px}
 .emnew{flex:none;white-space:nowrap}
 .emlist{display:flex;flex-direction:column}
@@ -5538,6 +5620,8 @@ body.loading .person{opacity:.45}
 .tcty{flex:none;white-space:nowrap;color:var(--mut);font-size:.92em}
 .tcty.flag .tcn{display:none}   /* no room for the name: the title keeps its space, the flag stays */
 .tside{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:40px}
+.tlast{position:absolute;left:50%;bottom:-7px;transform:translateX(-50%);padding:0 5px;border-radius:999px;background:var(--bg);color:var(--fg);font-style:normal;font-size:9.5px;font-weight:700;line-height:14px;white-space:nowrap}
+.tlast[hidden]{display:none}
 .tmore{flex:none;width:36px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 .tph{position:relative;width:36px;height:34px;padding:0;border-radius:9px;background:var(--soft);display:grid;place-items:center;overflow:visible}
 .tph::before{content:'📷';font-size:15px;grid-area:1/1}
@@ -5546,7 +5630,7 @@ body.loading .person{opacity:.45}
 .tph + .chev{padding:0 8px 2px}
 .twx{display:inline-flex;align-items:center;gap:3px;font-size:calc(15px * var(--ts));line-height:1;white-space:nowrap}
 .twx i{font-style:normal;font-weight:700;font-size:calc(12px * var(--ts));color:var(--mut);font-variant-numeric:tabular-nums}
-.tcm{width:40px;height:32px;padding:0;font-size:16px;background:var(--soft);color:var(--fg);flex:none}
+.tcm{position:relative;width:40px;height:32px;padding:0;font-size:16px;background:var(--soft);color:var(--fg);flex:none}
 .tline .more{color:var(--mut);font-weight:600}
 .person.tiny .person-k{font-size:0;width:44px;height:36px;padding:0;flex:none}
 .person.tiny .person-k::before{content:'👍';font-size:17px}
@@ -6000,7 +6084,7 @@ function markKudo(id,pid){
   setTimeout(updAll,0);
   var sec=document.querySelector('section.person[data-pid="'+CSS.escape(pid)+'"]');
   if(sec&&!sec.dataset.counted){ sec.dataset.counted='1';
-    var t=document.querySelector('.sec.todo span'); if(t) t.textContent=Math.max(0,(+t.textContent||0)-1);
+    var t=document.querySelector('.sec.'+(sec.dataset.rule==='all'?'skip':'todo')+' span'); if(t) t.textContent=Math.max(0,(+t.textContent||0)-1);
     var g=document.querySelector('.sec.given span'); if(g) g.textContent=(+g.textContent||0)+1; }
 }
 function kudo(btn, done){
@@ -6014,8 +6098,10 @@ function kudo(btn, done){
     if(typeof done==='function') done(ok);
   });
 }
+// Who is waiting for your kudos: not those left out in 😀 › their name
+function todoBtns(){ return [].slice.call(document.querySelectorAll('section.person:not([data-rule="all"]) .person-k:not(.done)')); }
 function kudoAll(btn){
-  var list=[].slice.call(document.querySelectorAll('section.person .person-k:not(.done)'));
+  var list=todoBtns();
   if(!list.length){ toast('Everyone already has kudos'); updAll(); return; }
   if(!armed){ armed=true; btn.classList.add('armed'); btn.textContent='Send '+list.length+'?';
     toast('Tap again to give '+list.length+' kudos, one each');
@@ -6075,12 +6161,82 @@ function kudosParty(items){
 var EMO=null, EMO_SHARES=[25,50,75,100];
 function emoShare(){ var v=SET&&SET.cfg&&SET.cfg.emojiShare; return +v||EMOJISHARE||50; }
 function emoWaiting(){
-  return [].slice.call(document.querySelectorAll('section.person .person-k:not(.done)')).map(function(b){
+  return todoBtns().map(function(b){
     var sec=b.closest('section.person'), av=sec&&sec.querySelector('.av');
     return { id:b.dataset.kudo, pid:b.dataset.pid, av:av?av.outerHTML.replace(/ data-athlete="[^"]*"/,''):'' };
   }).filter(function(x){ return x.id; });
 }
+// 🕓 The same person isn't picked again for this many days; a tap goes 1, 2, 3, 5 days, then anyone
+var EMO_WAITS=[1,2,3,5];
+function emoWait(){ var v=SET&&SET.cfg?SET.cfg.emojiWait:null; return v==null?EMOJIWAIT:+v||0; }
+function emoNextWait(w){ for(var i=0;i<EMO_WAITS.length;i++) if(EMO_WAITS[i]>w) return EMO_WAITS[i]; return 0; }
+function emoDays(pid){ var n=EMOP[pid]; if(!n||!n.at) return null; var a=new Date(), b=new Date(n.at); a.setHours(0,0,0,0); b.setHours(0,0,0,0); return Math.max(0,Math.round((a-b)/864e5)); }
+function emoRule(pid){ return (EMOP[pid]||{}).rule||''; }
+function dayWord(d){ return d===0?'Today':d===1?'Yesterday':d+' days ago'; }
+function emoMark(pid){
+  var r=emoRule(pid), d=emoDays(pid);
+  if(r==='all') return {s:'🚫',l:'🚫 Left out'}; if(r==='emoji') return {s:'🚫',l:'😀 Off'};
+  return d===null?{s:'',l:'😀 None yet'}:{s:'😀'+d+'d',l:'😀 '+dayWord(d)};
+}
+function emoMarks(pid){
+  var m=emoMark(pid), q=CSS.escape(pid);
+  document.querySelectorAll('.echip[data-epid="'+q+'"]').forEach(function(b){ b.textContent=b.classList.contains('long')?m.l:m.s||'😀'; b.setAttribute('aria-label','Emoji comments for '+(b.dataset.first||'them')+': '+m.l); });
+  document.querySelectorAll('.tlast[data-tlast="'+q+'"]').forEach(function(b){ b.textContent=m.s; b.hidden=!m.s; });
+}
+window.__people=function(notes){ Object.keys(notes||{}).forEach(function(pid){ EMOP[pid]=notes[pid]; emoMarks(pid); }); if(EMO) emoRender(); };
+// ── one person: the last emoji comment, and what they're left out of ──
+var PS=null, PRULES=[['','👍😀','Kudos and emojis','Part of 👍 All and of 😀 emoji comments'],['emoji','👍','Kudos only','Never picked for an emoji comment'],['all','🚫','Neither','Left out of 👍 All and of emojis. You can still tap their own 👍 or 💬']];
+function personOpen(pid,name){
+  var sec=document.querySelector('section.person[data-pid="'+CSS.escape(pid)+'"]'), av=sec&&sec.querySelector('.av'), nb=sec&&sec.querySelector('.pn b');
+  PS={pid:pid,name:name||(nb&&nb.textContent)||(EMOP[pid]||{}).name||'',av:av?av.outerHTML.replace(/ data-athlete="[^"]*"/,''):'',busy:false};
+  var ov=document.getElementById('psheet');
+  if(!ov){ ov=document.createElement('div'); ov.id='psheet'; ov.setAttribute('role','dialog'); ov.setAttribute('aria-modal','true');
+    ov.innerHTML='<div class="msp"><div class="msgrab"></div><div class="msh"></div><div class="msb"></div></div>';
+    ov.addEventListener('click',function(e){ if(e.target===ov) personClose(); }); document.body.appendChild(ov); }
+  ov.setAttribute('aria-label',PS.name); PS.overflow=document.body.style.overflow; ov.hidden=false; document.body.style.overflow='hidden'; personRender();
+}
+function personClose(){ var ov=document.getElementById('psheet'); if(ov) ov.hidden=true; if(PS) document.body.style.overflow=PS.overflow||''; PS=null; }
+function personRender(){
+  var ov=document.getElementById('psheet'); if(!PS||!ov) return;
+  var n=EMOP[PS.pid]||{}, d=emoDays(PS.pid), rule=n.rule||'';
+  ov.querySelector('.msh').innerHTML='<span class="emav">'+PS.av+'</span><div class="mtt"><b>'+escH(PS.name)+'</b><small>'+(d===null?'No emoji comment from you yet':'Last emoji comment: '+dayWord(d).toLowerCase()+(n.text?' '+escH(n.text):''))+'</small></div><button class="mbtn" data-act="person-close" aria-label="Close">✕</button>';
+  ov.querySelector('.msb').innerHTML=PRULES.map(function(r){ return '<button class="prule'+(rule===r[0]?' on':'')+'" data-act="person-rule" data-v="'+r[0]+'" aria-pressed="'+(rule===r[0])+'"'+(PS.busy?' disabled':'')+'><span class="pe" aria-hidden="true">'+r[1]+'</span><span class="pt"><b>'+r[2]+'</b><small>'+r[3]+'</small></span></button>'; }).join('');
+}
+function personRuleSet(rule){
+  if(!PS||PS.busy) return; var P=PS; if(rule===emoRule(P.pid)) return personClose();
+  P.busy=true; personRender();
+  send('person-rule',{id:P.pid,name:P.name,rule:rule},function(ok,msg){
+    P.busy=false;
+    if(!ok){ toast('Not saved: '+(msg||'unknown error')); if(PS===P) personRender(); return; }
+    var d={}; try{ d=JSON.parse(msg); }catch(e){}
+    EMOP[P.pid]=d.note||{}; emoMarks(P.pid); personMove(P.pid,rule); if(d.order) window.__order(d.order); updAll();
+    if(SET){ SET.leftOut=d.leftOut||[]; if(cfgOpen) renderCfg(); }
+    if(EMO){ if(rule) EMO.rows=EMO.rows.filter(function(r){ return r.pid!==P.pid||r.state==='sent'||r.state==='sending'; }); EMO.armed=false; emoRender(); }
+    if(PS===P) personClose();
+    toast(P.name.split(' ')[0]+': '+(rule==='all'?'no kudos or emojis':rule==='emoji'?'kudos only':'kudos and emojis'));
+  });
+}
+// Between “Waiting for your kudos” and “Left out”; someone with your kudos stays where they are
+function personMove(pid,rule){
+  var sec=document.querySelector('section.person[data-pid="'+CSS.escape(pid)+'"]'); if(!sec) return;
+  var was=sec.dataset.rule==='all', now=rule==='all'; sec.dataset.rule=rule; if(was===now||sec.dataset.counted) return;
+  var from=document.querySelector('h2.sec.'+(was?'skip':'todo')), to=document.querySelector('h2.sec.'+(now?'skip':'todo'));
+  if(!to){ to=document.createElement('h2'); to.className='sec '+(now?'skip':'todo'); to.innerHTML=(now?'Left out':'Waiting for your kudos')+'<span>0</span>';
+    if(now){ var all=document.querySelectorAll('section.person'); all[all.length-1].after(to); } else document.querySelector('h2.sec').before(to); }
+  var last=to; while(last.nextElementSibling&&last.nextElementSibling.matches('section.person')) last=last.nextElementSibling;
+  if(last!==sec) last.after(sec);
+  var add=function(h,k){ if(!h) return; var c=h.querySelector('span'); c.textContent=Math.max(0,(+c.textContent||0)+k); if(!h.nextElementSibling||!h.nextElementSibling.matches('section.person')) h.remove(); };
+  add(to,1); add(from,-1);
+}
+function peopleHTML(){   // Settings › People
+  var out=SET.leftOut||[], ids={}; out.forEach(function(x){ ids[x.id]=1; });
+  var here=[].map.call(document.querySelectorAll('section.person'),function(s){ return {id:s.dataset.pid,name:s.querySelector('.pn b').textContent}; }).filter(function(x){ return !ids[x.id]; }).sort(function(a,b){ return a.name.localeCompare(b.name); });
+  return '<h3 class="sec">People</h3><p class="hint">Who is left out of 😀 emoji comments, or of 👍 All too. You can also tap 😀 under someone’s name.</p>'+
+    out.map(function(x){ return '<div class="srow"><div class="grow"><b>'+escH(x.name)+'</b><small>'+(x.rule==='all'?'No kudos or emojis':'Kudos only, no emojis')+'</small></div><button class="sm" data-act="person" data-epid="'+escH(x.id)+'" data-name="'+escH(x.name)+'">Change</button></div>'; }).join('')+
+    (here.length?'<div class="srow"><div class="grow"><b>Leave someone out</b><small>'+(out.length?'':'Nobody is left out. ')+'People on the page you have open</small></div><select id="peopleadd" class="pain" style="width:auto;max-width:46%;font-size:16px" aria-label="Leave someone out"><option value="">Choose…</option>'+here.map(function(x){ return '<option value="'+escH(x.id)+'">'+escH(x.name)+'</option>'; }).join('')+'</select></div>':'');
+}
 function emoPick(all,share){
+  if(!all.length) return [];
   var a=all.slice(); for(var i=a.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)), t=a[i]; a[i]=a[j]; a[j]=t; }
   return a.slice(0,Math.max(1,Math.round(a.length*share/100)));
 }
@@ -6093,15 +6249,23 @@ function emoOpen(){
     ov.addEventListener('click',function(e){ if(e.target===ov) emoClose(); });
     document.body.appendChild(ov); }
   ov.hidden=false; document.body.style.overflow='hidden';
-  EMO={share:emoShare(),rows:[],busy:true,armed:false,sending:false}; emoLoad();
+  EMO={share:emoShare(),wait:emoWait(),turn:0,rows:[],busy:true,armed:false,sending:false}; emoLoad();
 }
 function emoClose(){ var ov=document.getElementById('esheet'); if(ov) ov.hidden=true; document.body.style.overflow=''; if(EMO&&!EMO.sending) EMO=null; }
-function emoLoad(){
-  var E=EMO, all=emoWaiting(); E.total=all.length; E.err=''; E.armed=false;
-  E.rows=emoPick(all,E.share).map(function(x){ return {id:x.id,pid:x.pid,av:x.av,state:'load'}; });
-  E.busy=true; emoRender();
+function emoLoad(later){   // later: the AI is asked only once 🕓 hasn't been tapped for a moment
+  var E=EMO, turn=++E.turn, all=emoWaiting(), never=0, recent=0; E.err=''; E.armed=false; clearTimeout(E.timer);
+  var pool=all.filter(function(x){
+    if(emoRule(x.pid)){ never++; return false; }
+    var d=emoDays(x.pid); if(E.wait&&d!==null&&d<E.wait){ recent++; return false; } return true; });
+  E.total=pool.length; E.never=never; E.recent=recent;
+  E.rows=emoPick(pool,E.share).map(function(x){ return {id:x.id,pid:x.pid,av:x.av,state:'load'}; });
+  E.busy=!!E.rows.length; emoRender(); if(!E.busy) return;
+  if(later){ E.timer=setTimeout(function(){ if(EMO===E&&E.turn===turn) emoAsk(E,turn); },later); return; }
+  emoAsk(E,turn);
+}
+function emoAsk(E,turn){
   send('emoji-ideas',{ids:E.rows.map(function(r){ return r.id; }).join(',')},function(ok,msg){
-    if(EMO!==E) return; E.busy=false;
+    if(EMO!==E||E.turn!==turn) return; E.busy=false;
     if(msg==='NEED_KEY'){ E.err='Emoji comments need an AI key: Settings › AI.'; E.rows=[]; return emoRender(); }
     if(!ok){ E.err=msg||'The emojis didn’t come back. Try again.'; E.rows=[]; return emoRender(); }
     var d={}; try{ d=JSON.parse(msg); }catch(e){}
@@ -6114,17 +6278,20 @@ function emoReady(){ return EMO?EMO.rows.filter(function(r){ return r.state==='r
 function emoRender(){
   var E=EMO, ov=document.getElementById('esheet'); if(!E||!ov) return;
   var sent=E.rows.filter(function(r){ return r.state==='sent'; }).length, left=emoReady().length;
-  ov.querySelector('.msh').innerHTML='<span class="mic" aria-hidden="true">😀</span><div class="mtt"><b>Emoji comments</b><small>'+(E.busy?'Picking emojis…':E.rows.length+' of '+E.total+' waiting for your kudos, picked at random')+'</small></div><button class="mbtn" data-act="emo-close" aria-label="Close">✕</button>';
+  ov.querySelector('.msh').innerHTML='<span class="mic" aria-hidden="true">😀</span><div class="mtt"><b>Emoji comments</b><small>'+(E.busy?'Picking emojis…':E.rows.length+' picked at random from '+E.total)+'</small></div><button class="mbtn" data-act="emo-close" aria-label="Close">✕</button>';
   var h='<div class="emctl"><div class="pamode emshare" role="group" aria-label="Share of the people waiting">'+EMO_SHARES.map(function(v){ return '<button data-act="emo-share" data-v="'+v+'" class="'+(E.share===v?'on':'')+'"'+(E.busy||E.sending?' disabled':'')+' aria-pressed="'+(E.share===v)+'">'+v+'%</button>'; }).join('')+'</div>'+
+    '<button class="emwait'+(E.wait?' on':'')+'" data-act="emo-wait"'+(E.sending?' disabled':'')+' aria-label="'+(E.wait?'Only people without an emoji comment for '+E.wait+(E.wait===1?' day':' days'):'Anyone, however recent their last emoji comment')+'. Tap to change">🕓 '+(E.wait?'No emoji for '+E.wait+'d':'Anyone')+'</button>'+
     '<button class="ghost sm emnew" data-act="emo-new"'+(E.busy||E.sending?' disabled':'')+'>🎲 New pick</button></div>';
   if(E.busy) h+='<div class="paload"><span class="paspin" aria-hidden="true"></span><div><b>Reading '+E.rows.length+' activities…</b><small>Sport, time of day, weather, distance, climbing, PRs and photos, then an emoji comment for each</small></div></div>';
   if(E.err) h+='<p class="mnote">'+escH(E.err)+'</p>';
-  if(!E.busy&&!E.err&&!E.rows.length) h+='<p class="mnote">Everyone picked already has your kudos or a comment from you. Try 🎲 New pick.</p>';
-  if(!E.busy&&E.rows.length) h+='<p class="mnote">Only activities without your kudos. Tap an emoji to change it, 🔁 for another idea, ✕ to leave someone out.</p>';
+  var out=[]; if(E.recent) out.push(E.recent+' had an emoji '+(E.wait===1?'today':'in the last '+E.wait+' days')); if(E.never) out.push(E.never+' set to no emojis');
+  if(out.length) h+='<p class="mnote" id="emout">Not picked: '+out.join(', ')+'.</p>';
+  if(!E.busy&&!E.err&&!E.rows.length) h+='<p class="mnote">'+(E.total?'Everyone picked already has your kudos or a comment from you. Try 🎲 New pick.':'Nobody left to pick.'+(E.recent?' Tap 🕓 to change the number of days.':''))+'</p>';
+  if(!E.busy&&E.rows.length) h+='<p class="mnote">Only activities without your kudos. Tap an emoji to change it, 🔁 for another idea, ✕ to leave someone out this time, or their name to do it for good.</p>';
   h+='<div class="emlist">'+E.rows.map(function(r){
     var st=r.state, done=st==='sent';
-    return '<div class="emrow '+st+'" data-eid="'+escH(r.id)+'"><span class="emav">'+(r.av||'')+'</span>'+
-      '<div class="emtx"><b>'+escH(r.who||'…')+'</b><small>'+escH((r.sport?r.sport+' ':'')+(r.title||''))+'</small></div>'+
+    return '<div class="emrow '+st+'" data-eid="'+escH(r.id)+'"><button class="emwho" data-act="person" data-epid="'+escH(r.pid)+'"><span class="emav">'+(r.av||'')+'</span>'+
+      '<span class="emtx"><b>'+escH(r.who||'…')+'</b><small>'+escH((r.sport?r.sport+' ':'')+(r.title||''))+'</small><small class="emlast">'+escH(emoMark(r.pid).l)+'</small></span></button>'+
       (st==='load'?'<span class="emload" aria-hidden="true">…</span>':
       '<input class="emin" data-eid="'+escH(r.id)+'" value="'+escH(r.emoji||'')+'" maxlength="40" aria-label="Emoji comment for '+escH(r.who||'')+'"'+(done||st==='sending'?' disabled':'')+'>'+
       (done?'<span class="emok" aria-label="Sent">✓</span>':
@@ -6176,8 +6343,10 @@ document.addEventListener('click',function(e){ if(e.target.closest&&e.target.clo
 function updAll(){
   var btn=document.querySelector('.allk'); if(!btn||armed) return;
   if(document.querySelector('section.person .person-k[data-busy]')) return;   // still sending
-  var n=document.querySelectorAll('section.person .person-k:not(.done)').length;
-  if(n>0){ btn.classList.remove('done'); btn.disabled=false; btn.textContent='👍 All '+n; btn.dataset.label=btn.textContent; }
+  var n=todoBtns().length, em=document.querySelector('.allk.emo');
+  if(!em&&n){ em=document.createElement('button'); em.className='allk emo'; em.dataset.act='emoji-open'; em.setAttribute('aria-label','Emoji comments for people waiting for your kudos'); em.textContent='😀'; btn.after(em); }
+  if(em) em.hidden=!n;
+  if(n>0){ btn.dataset.act='kudo-all'; btn.classList.remove('done'); btn.disabled=false; btn.textContent='👍 All '+n; btn.dataset.label=btn.textContent; }
   else { btn.classList.add('done'); btn.disabled=true; btn.textContent='✓ All'; }
 }
 // ── "comment in flight" overlay: locks the screen until Strava answers ──
@@ -6581,6 +6750,7 @@ function renderCfg(){
       pickRow('aiLang','Language',SET.langs.map(function(l){ return [l[1],l[1]==='Auto'?'Same as the activity title':l[1]]; }))+
       pickRow('storyLang','Language of the day’s story',[['','Same as comments']].concat(SET.langs.map(function(l){ return [l[1],l[1]==='Auto'?'Same as most activity titles':l[1]]; })))+
     writingHTML()+
+    peopleHTML()+
     storyRulesHTML()+
     postRulesHTML()+
     (SET.usageAvailable?'<h3 class="sec">Privacy</h3>'+
@@ -6676,6 +6846,7 @@ document.addEventListener('input',function(e){
 // Typed and picked values arrive through "change".
 document.addEventListener('change',function(e){
   var el=e.target; if(!el.closest||!el.closest('#cfgsheet')) return;
+  if(el.id==='peopleadd'){ if(el.value) personOpen(el.value); el.value=''; return; }
   if(el.classList.contains('cfgin')) send('cfg',{k:el.dataset.k,v:el.value},setState);
   if(el.classList.contains('cfgsel')) send('set',{k:el.dataset.k,v:el.value},setState);
 });
@@ -7538,7 +7709,8 @@ function drawStoryPages(assets,style){
 function storyPhotoUrls(){ var urls=[]; STORY.paragraphs.forEach(function(x){ (x.photos||[]).forEach(function(u){ if(urls.length<9&&urls.indexOf(u)<0) urls.push(u); }); }); return urls; }
 // 💥 Comic first asks for the look; the last one picked is remembered
 var COMICSTYLE='${esc(settings.comicStyle || 'pop')}', COMICDRAW=${keyFor('openai') ? 'true' : 'false'}, COMICLOOK='pop';
-var EMOJIAI=${aiKey() ? 'true' : 'false'}, EMOJISHARE=${Number(cfg('emojiShare')) || 50};
+var EMOJIAI=${aiKey() ? 'true' : 'false'}, EMOJISHARE=${Number(cfg('emojiShare')) || 50}, EMOJIWAIT=${Number(cfg('emojiWait')) || 0};
+var EMOP=${JSON.stringify(peopleNotes).replace(/</g, '\\u003c')};
 function comicPicker(btn){
   if(!STORY||btn.disabled) return;
   var f=btn.closest('.stf'), old=document.getElementById('cpick'); if(old){ old.remove(); return; }
@@ -7949,6 +8121,10 @@ document.addEventListener('click',function(e){
   if(act==='emoji-open') emoOpen();
   if(act==='emo-close') emoClose();
   if(act==='emo-new'&&EMO&&!EMO.busy&&!EMO.sending) emoLoad();
+  if(act==='emo-wait'&&EMO&&!EMO.sending){ EMO.wait=emoNextWait(EMO.wait); EMOJIWAIT=EMO.wait; if(SET&&SET.cfg) SET.cfg.emojiWait=EMO.wait; send('cfg',{k:'emojiWait',v:EMO.wait}); emoLoad(900); }
+  if(act==='person') personOpen(t.dataset.epid,t.dataset.name);
+  if(act==='person-close') personClose();
+  if(act==='person-rule') personRuleSet(t.dataset.v);
   if(act==='emo-share'&&EMO&&!EMO.busy&&!EMO.sending){ EMO.share=+t.dataset.v; EMOJISHARE=EMO.share; if(SET&&SET.cfg) SET.cfg.emojiShare=EMO.share; send('cfg',{k:'emojiShare',v:EMO.share}); emoLoad(); }
   if(act==='emo-all'&&EMO&&!EMO.sending) emoSendAll();
   if(act==='emo-send'&&EMO&&!EMO.sending){ var er=emoRow(t.dataset.eid); if(er&&er.state!=='sending'&&er.state!=='sent') emoSendOne(er); }
