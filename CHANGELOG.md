@@ -2,6 +2,26 @@
 
 All notable changes to Strava Daily Digest. Generated from `releases.json`; edit that file, not this one.
 
+## 1.52.0 (2026-12-30): Long runs, and emojis it missed
+
+- 🏃 **Long runs stand out**: Runs of 10 km or more get their distance highlighted. Set your own number in Settings.
+- 😀 **Finds emojis it missed**: Emoji comments sent before, or from the Strava app, now show on people's lines.
+- 👆 **Sent one already?**: If one is still missing, tap the 😀 and choose I already sent one today.
+
+**Changes**
+
+- The distance of a run of 10 km or more is highlighted in every layout, with a 10K+ tag; Settings › Highlight runs from takes 1 to 100 km, 0 turns it off
+- Emoji dates: the comments on the last five days' activities are read quietly once a day, and new ones each time you open the digest
+- Someone found to have had an emoji lately leaves the emoji sheet while it's open
+- “I already sent one today” in a person's 😀 sheet
+- The start-up log says how many activities' comments could be read
+
+**Fixes**
+
+- The 😀 mark said “None yet” for people whose emoji was sent before 1.51.0 or from the Strava app
+- The 💬 number could be too low when Strava's feed leaves comments out
+- Emoji comments with a “!” or another punctuation mark count as emoji comments
+
 ## 1.51.0 (2026-12-30): Emojis, but not every day
 
 - 😀 **When was the last one?**: Each person's line shows how many days ago they got an emoji from you.
