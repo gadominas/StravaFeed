@@ -2,6 +2,20 @@
 
 All notable changes to Strava Daily Digest. Generated from `releases.json`; edit that file, not this one.
 
+## 1.51.0 (2026-12-30): Emojis, but not every day
+
+- 😀 **When was the last one?**: Each person's line shows how many days ago they got an emoji from you.
+- 🕓 **Give it a rest**: Tap 🕓 for 1, 2, 3 or 5 days: only people without an emoji for that long are picked.
+- 🚫 **Leave people out**: Tap the 😀 by a name: kudos only, or no kudos and no emojis.
+
+**Changes**
+
+- The app remembers when each person last got an emoji comment from you, sent here or seen in the feed, and shows it on their line and in the emoji sheet
+- 🕓 in the emoji sheet goes 1, 2, 3, 5 days, then anyone, and picks again; it starts at 2 days. Settings › Days between emoji comments takes any number up to 14
+- Per person: Kudos and emojis, Kudos only, or Neither. Neither moves them to a “Left out” group, outside 👍 All, the emoji sheet and the widget's count; their own 👍 and 💬 still work
+- Settings › People lists who is left out, and can add someone
+- The emoji sheet says how many people were not picked, and why
+
 ## 1.50.1 (2026-12-28): No more broken photos
 
 - 📷 **Only photos that open**: Photo links that lead nowhere are left out of the viewer.
