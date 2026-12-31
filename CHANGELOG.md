@@ -2,6 +2,22 @@
 
 All notable changes to Strava Daily Digest. Generated from `releases.json`; edit that file, not this one.
 
+## 1.53.1 (2026-12-31): Notifications you can read
+
+- 📐 **Nothing overlaps any more**: Every notification takes the room its text needs, however long the list is.
+- 🕗 **The time has its own place**: On the right of each notification, with the dot for new ones under it.
+- 📏 **Easier to scan**: A thin line between notifications, at every text size and on small phones.
+
+**Changes**
+
+- Notifications: the time moved from under the text to a column on the right
+- Notifications: a line between rows, and the filters scroll to the edge of the screen
+
+**Fixes**
+
+- With a long list, two-line notifications ran into the next one and covered the time
+- The same squeeze can't happen in the app's other sheets
+
 ## 1.53.0 (2026-12-31): Your notifications, one tap away
 
 - 🔔 **A bell for your notifications**: Who gave you kudos, commented, liked your comments or followed you, with the number of new ones.

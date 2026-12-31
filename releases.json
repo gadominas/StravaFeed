@@ -3,6 +3,36 @@
   "script": "Strava Daily Digest.js",
   "releases": [
     {
+      "version": "1.53.1",
+      "date": "2026-12-31",
+      "title": "Notifications you can read",
+      "highlights": [
+        {
+          "icon": "📐",
+          "title": "Nothing overlaps any more",
+          "text": "Every notification takes the room its text needs, however long the list is."
+        },
+        {
+          "icon": "🕗",
+          "title": "The time has its own place",
+          "text": "On the right of each notification, with the dot for new ones under it."
+        },
+        {
+          "icon": "📏",
+          "title": "Easier to scan",
+          "text": "A thin line between notifications, at every text size and on small phones."
+        }
+      ],
+      "changes": [
+        "Notifications: the time moved from under the text to a column on the right",
+        "Notifications: a line between rows, and the filters scroll to the edge of the screen"
+      ],
+      "fixes": [
+        "With a long list, two-line notifications ran into the next one and covered the time",
+        "The same squeeze can't happen in the app's other sheets"
+      ]
+    },
+    {
       "version": "1.53.0",
       "date": "2026-12-31",
       "title": "Your notifications, one tap away",
