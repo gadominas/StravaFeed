@@ -153,7 +153,7 @@ const AI_INVITE = {
 };
 
 // This build's version. When releasing, bump it and add a matching entry to releases.json (see docs/RELEASING.md).
-const VERSION = '1.52.0';
+const VERSION = '1.53.0';
 const APP_ID = 'stravafeed';   // unique per app, never changes
 
 // ───────── Blueprints ─────────
@@ -543,12 +543,22 @@ async function main() {
       if (!onDigest) { onDigest = true; if (updateSettled) inviteIfDue(); }   // AI invitation: once the digest is up and the update check has settled
       if (icloudNote) { icloudNote = false; js(`window.toast && toast(${JSON.stringify("Some of your data is still coming from iCloud. Nothing will be saved until you reopen Daily Digest.")})`); }
       else if (repairNote) { repairNote = false; js(`window.toast && toast(${JSON.stringify("Some of your data couldn't be read, so Daily Digest kept a copy and started it fresh.")})`); }
+      askBell().catch(e => console.warn('Notifications: ' + e.message));
       enrich(acts, token, +dayStart, +dayEnd).catch(e => console.warn('Details: ' + e));
       fillMine(token).catch(e => console.warn('Your activities: ' + e)).then(() => lookForEmojis(token)).catch(e => startLog('emoji dates: ' + (e.message || e)));
     } catch (e) {
       if (token !== viewToken) return;
       await ui.loadHTML(page(`${appHeader(daysBack, 0, 0)}<div class="center">${esc(e.message || e)}<br><br><button class="ghost" data-act="refresh">Try again</button></div>`));
     }
+  }
+
+  // The number on the 🔔: asked once the digest is up, at most once a minute
+  async function askBell() {
+    if (Date.now() - bellAt < 60000) return;
+    bellAt = Date.now();
+    const n = await sx('__SD.notificationCount()', cfg('pageWait') * 1000);
+    if (n === null || closed) return;
+    bellNew = n; await js(`window.__bell(${n})`);
   }
 
   // Your latest activities (today and yesterday, newest first, at most three).
@@ -762,6 +772,23 @@ async function main() {
       if (ok) saveSnapshot(feed);   // the widget counts who is waiting
       const b = dayBounds(daysBack);
       await js(`window.__done(${JSON.stringify(p.req)}, ${ok}, ${JSON.stringify(ok ? JSON.stringify({ note, leftOut: leftOut(), order: groupByAthlete(feed.day(+b.dayStart, +b.dayEnd)).map(x => x.id) }) : 'your data is still coming from iCloud')})`);
+      return;
+    }
+    if (head === 'notes') {   // 🔔
+      await loadNotes();
+      let r;
+      try { r = await sx('__SD.notifications()', cfg('pageWait') * 1000); } catch (e) { r = { ok: false, why: e.message }; }
+      if (r.ok) {
+        notes = mergeNotes(notes, r.items.map(n => Object.assign({}, n, { at: noteTime(n.when), kind: noteKind(n.cat, n.link) })));
+        saveNotes();
+      }
+      const odd = r.ok ? r.items.filter(n => !noteTime(n.when)) : [], fresh = r.ok ? r.items.filter(n => n.unread).length : 0, cats = r.ok ? [...new Set(r.items.map(n => n.cat))].slice(0, 12).join(' ') : '';
+      startLog(r.ok ? `notifications: ${r.items.length} from Strava, ${fresh} new, ${notes.length} kept (${cats})${odd.length ? `; ${odd.length} dates not read, like “${String(odd[0].when).slice(0, 40)}”` : ''}` : `notifications: ${r.why}`);
+      await js(`window.__done(${JSON.stringify(p.req)}, ${!!r.ok}, ${JSON.stringify(JSON.stringify({ why: r.why || '', items: notes }))})`);
+      if (r.ok && (fresh || bellNew)) {   // seen here is seen on Strava, as with its own bell
+        try { const m = await sx('__SD.notificationsRead()', cfg('pageWait') * 1000); if (m && m.ok) { bellNew = 0; await js('window.__bell(0)'); } else startLog(`notifications: not marked as read (HTTP ${m && m.status})`); }
+        catch (e) { startLog('notifications: not marked as read (' + e.message + ')'); }
+      }
       return;
     }
     if (head === 'person-sent') {   // “I sent one today”: for what the app can't see
@@ -1053,6 +1080,7 @@ async function main() {
     if (Keychain.contains(KC_ATHLETE)) Keychain.remove(KC_ATHLETE);
     if (settings.cfg && settings.cfg.athleteId) { delete settings.cfg.athleteId; saveSettings(); }
     try { const p = wPath('widget.json'); if (wfm.fileExists(p)) wfm.remove(p); } catch (e) {}
+    try { await loadNotes(); notes = []; saveNotes(); } catch (e) {} bellNew = 0; bellAt = 0;
     feed = null; details.clear(); storyDay = null; lastStory = null; postPhotos = null; styleRun = null;
     track('logged_out', { signed_out: !!r.loggedOut });
     if (!r.loggedOut) {
@@ -2365,6 +2393,57 @@ function emojiMark(id) {
 }
 const leftOut = () => Object.keys(peopleNotes).filter(id => personRule(id)).map(id => ({ id, name: peopleNotes[id].name || 'Someone', rule: personRule(id) })).sort((x, y) => x.name.localeCompare(y.name));
 
+// ── 🔔 Notifications: what Strava's own bell lists, kept here so the list goes further back than Strava's ──
+const NOTES_KEEP = 400;
+let notes = null;        // read on the first tap: [{ id, cat, parts: [{ t, b }], icon, link, at, when, unread }], newest first
+let bellNew = 0, bellAt = 0;   // the number on the 🔔, and when Strava was last asked
+// Strava's category and link, as the groups in the sheet
+function noteKind(cat, link) {
+  const c = String(cat || '').toLowerCase(), l = String(link || '');
+  if (/reaction|comment[-_ ]?like|liked[-_ ]?comment/.test(c)) return 'likes';
+  if (/comment|mention/.test(c)) return 'comments';
+  if (/kudo/.test(c)) return 'kudos';
+  if (/follow|friend/.test(c)) return 'follows';
+  if (/#comments\b/.test(l)) return 'comments';
+  if (/#kudos\b/.test(l)) return 'kudos';
+  return /^\/athletes\/\d+\/?$/.test(l) ? 'follows' : 'other';
+}
+// “Today at 9:05 AM”, “Yesterday at …”, “Dec 1, 2026 at 3:08 PM”, or an ISO date; null when it reads differently (it's then shown as it came)
+function noteTime(txt, now = new Date()) {
+  const t = String(txt || '').trim(); if (!t) return null;
+  if (/^\d{4}-\d\d-\d\dT/.test(t)) { const v = Date.parse(t); return isNaN(v) ? null : v; }
+  const m = /^(.*?)\s+at\s+(\d{1,2}):(\d\d)\s*([AP]M)?$/i.exec(t); if (!m) return null;
+  let h = +m[2]; if (m[4]) h = h % 12 + (/p/i.test(m[4]) ? 12 : 0);
+  let d;
+  if (/^today$/i.test(m[1])) d = new Date(now);
+  else if (/^yesterday$/i.test(m[1])) { d = new Date(now); d.setDate(d.getDate() - 1); }
+  else {
+    let x = /^([A-Z][a-z]{2})[a-z]*\.? (\d{1,2})(?:,? (\d{4}))?$/.exec(m[1]);   // Dec 30, 2026
+    if (!x) { x = /^(\d{1,2}) ([A-Z][a-z]{2})[a-z]*\.?(?:,? (\d{4}))?$/.exec(m[1]); if (x) x = [x[0], x[2], x[1], x[3]]; }   // 30 December 2026
+    if (!x) return null;
+    const mo = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].indexOf(x[1]); if (mo < 0) return null;
+    d = new Date(x[3] ? +x[3] : now.getFullYear(), mo, +x[2]);
+    if (!x[3] && +d > +now + 864e5) d.setFullYear(d.getFullYear() - 1);
+  }
+  d.setHours(h, +m[3], 0, 0);
+  return +d;
+}
+// Strava's list on top of what was kept. The same one keeps its first time; Strava's word on read or not wins.
+function mergeNotes(kept, fresh) {
+  const by = new Map(kept.map(n => [n.id, Object.assign({}, n, { unread: false })])), order = fresh.map(n => n.id);
+  for (const n of fresh) { const was = by.get(n.id); by.set(n.id, Object.assign({}, n, { at: (was && was.at) || n.at })); }
+  const first = order.map(id => by.get(id)), rest = [...by.values()].filter(n => !order.includes(n.id));
+  // without a readable time, one keeps its place in Strava's order
+  let last = Date.now(); first.forEach(n => { if (n.at) last = n.at; else n.near = last; });
+  return first.concat(rest).sort((x, y) => (y.at || y.near || 0) - (x.at || x.near || 0)).slice(0, NOTES_KEEP);
+}
+async function loadNotes() {
+  if (notes) return;
+  const list = await load('notifications', []);
+  notes = (Array.isArray(list) ? list : []).filter(n => n && n.id && Array.isArray(n.parts));
+}
+const saveNotes = () => !loadIssues.includes('notifications') && write('notifications', notes);
+
 const loadRepaired = [];  // files that arrived damaged: kept aside as <name>.broken-<time>.json, then started fresh
 async function load(n, def, waitMs = 10000) {
   const p = P(n);
@@ -2398,7 +2477,7 @@ function keepBroken(fm, p, n, txt) {
 // settingsOk is set by loadSettings() (settings that were never read are never saved over).
 let settingsOk = false, dataLoaded = false;
 const write = (n, v) => {
-  if (n === "settings" ? !settingsOk : (["sent-comments", "people", "emoji-seen"].includes(n) && !dataLoaded)) return false;
+  if (n === "settings" ? !settingsOk : (["sent-comments", "people", "emoji-seen", "notifications"].includes(n) && !dataLoaded)) return false;
   try { fm.writeString(P(n), JSON.stringify(v)); return true; } catch (e) { console.warn("Couldn't save " + n + ": " + e); return false; }
 };
 // Data is read in loadData(): the app shows its first screen before reading it, because iCloud can be slow.
@@ -4103,6 +4182,43 @@ function stravaLib() {
       try { return JSON.parse(t); } catch (e) { return { __html: t }; }
     } catch (e) { return null; }
   };
+  // 🔔 What Strava's bell shows: a list whose texts are bits of HTML (names in <strong>).
+  SD.notifications = async () => {
+    let r;
+    try { r = await fetch('/frontend/athlete/notifications', { credentials: 'include', headers: XHR }); } catch (e) { return { ok: false, why: 'no connection' }; }
+    const body = await r.text(); let j = null; try { j = JSON.parse(body); } catch (e) {}
+    const arr = Array.isArray(j) ? j : j && typeof j === 'object' ? Object.values(j).find(Array.isArray) : null;
+    if (!r.ok || !arr) return { ok: false, why: `HTTP ${r.status}${j ? ', keys ' + Object.keys(j).slice(0, 6).join(' ') : ', not data'}` };
+    const parts = (html) => {
+      const out = [], doc = new DOMParser().parseFromString(String(html == null ? '' : html), 'text/html');
+      const go = (n, b) => n.childNodes.forEach(c => {
+        if (c.nodeType === 3) { const t = c.nodeValue.replace(/\s+/g, ' '); if (!t) return; const p = out[out.length - 1]; if (p && p.b === b) p.t += t; else out.push({ t, b }); }
+        else if (c.nodeType === 1 && !/^(script|style)$/i.test(c.tagName)) go(c, b || /^(strong|b)$/i.test(c.tagName));
+      });
+      go(doc.body, false);
+      if (out.length) { out[0].t = out[0].t.trimStart(); out[out.length - 1].t = out[out.length - 1].t.trimEnd(); }
+      return out.filter(p => p.t);
+    };
+    const items = [];
+    for (const n of arr) {
+      if (!n || typeof n !== 'object') continue;
+      let ps = parts(n.text ?? n.message ?? n.body); if (!ps.length) ps = parts(n.title); if (!ps.length) continue;
+      const link = String(n.actionable_link ?? n.link ?? n.url ?? '').replace(/^https:\/\/(www\.)?strava\.com(?=\/)/, '');
+      const when = SD.text(n.display_date ?? n.created_at ?? n.date ?? ''), icon = String(n.icon ?? n.image ?? '');
+      items.push({ id: String(n.id ?? (link + '|' + ps.map(p => p.t).join('').slice(0, 120))), cat: String(n.category ?? n.type ?? ''), parts: ps, icon: /^https:\/\//.test(icon) ? icon : '', link: /^\/(?!\/)/.test(link) ? link : '', when, unread: n.read === false || n.read === 'false' });
+    }
+    return items.length || !arr.length ? { ok: true, items } : { ok: false, why: 'unknown items, keys ' + Object.keys(arr[0] || {}).slice(0, 10).join(' ') };
+  };
+  SD.notificationCount = async () => {
+    const d = await SD.getAny('/frontend/athlete/notifications/num_new_notifications');
+    const n = typeof d === 'number' ? d : d && !d.__html ? Number(d.num_new_notifications ?? d.count) : NaN;
+    return isNaN(n) ? null : n;
+  };
+  SD.notificationsRead = async () => {
+    const token = await SD.csrf();
+    try { const r = await fetch('/frontend/athlete/notifications/mark_all_read', { method: 'POST', credentials: 'include', headers: Object.assign({}, XHR, { 'X-CSRF-Token': token }) }); return { ok: r.ok, status: r.status }; }
+    catch (e) { return { ok: false, status: 0 }; }
+  };
   // The comments of one activity: Strava's comment endpoints first, then the page's own data.
   SD.commentsOf = async (id) => {
     for (const path of [`/feed/activity/${id}/comments`, `/activities/${id}/comments`]) {
@@ -4352,6 +4468,7 @@ const LOGO = '<svg viewBox="0 0 240 240" aria-hidden="true">' + LOGO_PARTS + '</
 
 // Header icons: same size, same stroke, drawn in the text colour (Feather icons, MIT licence).
 const ICON_GEAR = '<svg class="hico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>';   // Settings (sliders)
+const ICON_BELL = '<svg class="hico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>';
 const ICON_STORY = '<svg class="hico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>';
 const ICON_REFRESH = '<svg class="hico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>';
 
@@ -4362,7 +4479,7 @@ function appHeader(daysBack, open, people) {
     : `<button class="allk done" disabled aria-label="Everyone has your kudos">✓ All</button>`;
   return `<header class="hdr">
     <div class="brand"><span class="brand-mark">${LOGO}</span><span class="brand-name">Daily <span class="x">Digest</span></span>
-      <button class="hbtn" data-act="settings" aria-label="Settings">${ICON_GEAR}</button><button class="hbtn" data-act="refresh" aria-label="Refresh">${ICON_REFRESH}</button></div>
+      <button class="hbtn hbell" data-act="notes" aria-label="Notifications${bellNew ? `, ${bellNew} new` : ''}">${ICON_BELL}<i id="belln"${bellNew ? '' : ' hidden'}>${bellNew > 99 ? '99+' : bellNew}</i></button><button class="hbtn" data-act="settings" aria-label="Settings">${ICON_GEAR}</button><button class="hbtn" data-act="refresh" aria-label="Refresh">${ICON_REFRESH}</button></div>
     <div class="hrow">${people ? `<button class="hbtn hstory" data-act="story" aria-label="Tell the day’s story">${ICON_STORY}</button>` : ''}${daysNav(daysBack)}${all}</div>
     <div id="st" class="loadst" aria-live="polite"></div>
   </header>`;
@@ -4813,6 +4930,24 @@ button.all{width:100%;margin:0 0 14px;padding:12px}
 [data-theme=slate] .brand-name .x,[data-theme=night] .brand-name .x{color:#FB7185}
 .hbtn{background:var(--card);border:1px solid var(--line);color:var(--fg);width:40px;height:40px;border-radius:20px;padding:0;display:grid;place-items:center}
 .hbtn .hico{width:20px;height:20px}
+.hbell{position:relative}
+.hbell i{position:absolute;top:-5px;right:-5px;min-width:19px;height:19px;padding:0 5px;border-radius:999px;background:#d92d20;color:#fff;font-style:normal;font-size:11px;font-weight:800;line-height:19px;text-align:center;box-shadow:0 0 0 2px var(--bg)}
+.hbell i[hidden]{display:none}
+#nsheet{position:fixed;inset:0;z-index:44;background:rgba(0,0,0,.5);display:flex;align-items:flex-end}
+#nsheet[hidden]{display:none}
+#nsheet .msp{height:88vh}
+#nsheet .msb{gap:0;padding-top:0;overscroll-behavior:contain}
+.nfil{display:flex;gap:7px;overflow-x:auto;padding:10px 0;position:sticky;top:0;z-index:1;background:var(--bg);scrollbar-width:none;flex:none}
+.nfil::-webkit-scrollbar{display:none}
+.nfil button{flex:none;padding:8px 13px;background:var(--soft);color:var(--fg);font-size:14px;font-weight:600;white-space:nowrap}
+.nfil button.on{background:var(--accent);color:#fff}
+.nday{margin:14px 2px 4px;font-size:13px;font-weight:700;color:var(--mut)}
+.nrow{display:flex;align-items:flex-start;gap:12px;width:100%;padding:11px 4px;border-radius:12px;background:none;color:var(--fg);text-align:left;font-weight:400;min-height:44px}
+.nrow .nav{position:relative;flex:none}
+.nrow .nav>i{position:absolute;right:-6px;bottom:-5px;width:21px;height:21px;border-radius:50%;background:var(--bg);display:grid;place-items:center;font-style:normal;font-size:12px}
+.nrow .ntx{flex:1;min-width:0;font-size:calc(15px * var(--ts));line-height:1.35;overflow-wrap:anywhere}
+.nrow .ntx small{display:block;margin-top:2px;color:var(--mut);font-size:12.5px}
+.nrow .ndot{flex:none;width:9px;height:9px;margin-top:6px;border-radius:50%;background:var(--accent)}
 .hico{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block}
 .hrow{display:flex;align-items:center;gap:8px}
 .seg{flex:1;min-width:0;display:flex;gap:2px;padding:3px;border-radius:999px;background:var(--card);overflow-x:auto;scrollbar-width:none}
@@ -7092,6 +7227,66 @@ function closeInvite(what) {
     })();
   }, 280);
 }
+// ── 🔔 notifications ──
+var NOTES=null, NFILT='all', NKINDS=[['all','All',''],['kudos','Kudos','👍'],['comments','Comments','💬'],['likes','Likes','❤️'],['follows','Followers','👥'],['other','Other','✨']];
+window.__bell=function(n){ var b=document.getElementById('belln'); if(!b) return; b.textContent=n>99?'99+':n; b.hidden=!n; b.parentNode.setAttribute('aria-label','Notifications'+(n?', '+n+' new':'')); };
+function notesOpen(){
+  var ov=document.getElementById('nsheet');
+  if(!ov){ ov=document.createElement('div'); ov.id='nsheet'; ov.setAttribute('role','dialog'); ov.setAttribute('aria-modal','true'); ov.setAttribute('aria-label','Notifications');
+    ov.innerHTML='<div class="msp"><div class="msgrab"></div><div class="msh"><div class="mtt"><b>Notifications</b><small id="nsub"></small></div><button class="mbtn" data-act="notes-close" aria-label="Close">✕</button></div><div class="msb"></div></div>';
+    ov.addEventListener('click',function(e){ if(e.target===ov) notesClose(); }); document.body.appendChild(ov); }
+  NFILT='all'; ov.hidden=false; document.body.style.overflow='hidden'; notesLoad();
+}
+function notesUp(){ var ov=document.getElementById('nsheet'); return !!ov&&!ov.hidden; }   // a sheet opened from it goes back to it
+function notesClose(){ var ov=document.getElementById('nsheet'); if(ov) ov.hidden=true; document.body.style.overflow=''; }
+function notesLoad(){
+  var N=NOTES={busy:true,items:[],err:''}; notesRender(true);
+  send('notes',{},function(ok,msg){
+    if(NOTES!==N) return; var d={}; try{ d=JSON.parse(msg); }catch(e){}
+    N.busy=false; N.items=d.items||[]; N.err=ok?'':(d.why||'unknown error'); notesRender(true);
+  });
+}
+function noteDay(n){
+  if(!n.at) return n.when&&!n.near?n.when:'Earlier';
+  var a=new Date(), b=new Date(n.at), c=new Date(n.at); a.setHours(0,0,0,0); c.setHours(0,0,0,0); var d=Math.round((a-c)/864e5);
+  return d<=0?'Today':d===1?'Yesterday':b.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'});
+}
+function noteWhen(n){ if(!n.at) return n.when||''; var d=new Date(n.at); return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2); }
+function notesRender(top){
+  var ov=document.getElementById('nsheet'), N=NOTES; if(!ov||!N) return;
+  var b=ov.querySelector('.msb'), fresh=N.items.filter(function(n){ return n.unread; }).length, count={};
+  N.items.forEach(function(n){ count[n.kind]=(count[n.kind]||0)+1; });
+  if(NFILT!=='all'&&!count[NFILT]) NFILT='all';
+  document.getElementById('nsub').textContent=N.busy?'Asking Strava…':N.err?'Not up to date':fresh?fresh+' new':'You’re all caught up';
+  var h='';
+  if(N.busy) h='<p class="mnote">Loading your notifications…</p>';
+  else{
+    if(N.err) h+='<div class="mbox" id="nerr"><p>Strava didn’t send your notifications ('+escH(N.err)+').'+(N.items.length?' These are the ones kept from before.':'')+'</p><button class="sm" data-act="notes-retry">Try again</button></div>';
+    if(N.items.length) h+='<div class="nfil" role="group" aria-label="Show">'+NKINDS.filter(function(k){ return k[0]==='all'||count[k[0]]; }).map(function(k){ return '<button data-act="notes-filter" data-v="'+k[0]+'" class="'+(NFILT===k[0]?'on':'')+'" aria-pressed="'+(NFILT===k[0])+'">'+(k[2]?k[2]+' ':'')+k[1]+' '+(k[0]==='all'?N.items.length:count[k[0]])+'</button>'; }).join('')+'</div>';
+    else if(!N.err) h+='<p class="mnote">No notifications yet.</p>';
+    var day='';
+    N.items.forEach(function(n,i){
+      if(NFILT!=='all'&&n.kind!==NFILT) return;
+      var d=noteDay(n); if(d!==day){ day=d; h+='<h3 class="nday">'+escH(d)+'</h3>'; }
+      var who=(n.parts.filter(function(p){ return p.b; })[0]||{}).t||'', ic=(NKINDS.filter(function(k){ return k[0]===n.kind; })[0]||[])[2]||'✨';
+      h+='<button class="nrow" data-act="note-go" data-i="'+i+'"><span class="nav">'+avH({name:n.kind==='other'?'✨':who||'★',avatar:n.icon},42)+(n.kind==='other'&&!n.icon?'':'<i aria-hidden="true">'+ic+'</i>')+'</span><span class="ntx">'+
+        n.parts.map(function(p){ return p.b?'<b>'+escH(p.t)+'</b>':escH(p.t); }).join('')+'<small>'+escH(noteWhen(n))+'</small></span>'+(n.unread?'<span class="ndot" role="img" aria-label="New"></span>':'')+'</button>';
+    });
+  }
+  b.innerHTML=h; if(top) b.scrollTop=0;
+}
+// Your activity of these days, or a friend's on the page, opens here; anything else in Strava
+function noteGo(n){
+  var a=/^[/]activities[/]([0-9]+)/.exec(n.link||''), w=/^[/]athletes[/]([0-9]+)[/]?(?:$|[?#])/.exec(n.link||''), id=a&&CSS.escape(a[1]);
+  if(a){
+    var mine=document.querySelector('#mine [data-mine="'+id+'"]'); if(mine) return openMine(mine);
+    if(document.querySelector('section.person .act[data-id="'+id+'"]')) return openDetail(a[1]);
+    return send('activity',{id:a[1]});
+  }
+  if(w) return send('athlete',{id:w[1]});
+  if(/^[/](?![/])/.test(n.link||'')) return send('open',{url:'https://www.strava.com'+n.link});
+  toast('Strava gives no page for this one');
+}
 // ── your activities: kudos and comments, without leaving the digest ──
 var MINE=null, MINEVIEW='main';
 var HEART='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>';
@@ -7122,7 +7317,7 @@ function openMine(btn,view){   // view 'photo': the 📸 shortcut, straight to P
     renderMine();
   });
 }
-function closeMine(){ paKeep(); photoViewClose(); var ov=document.getElementById('msheet'); if(ov) ov.hidden=true; MINE=null; PHOTO=null; document.body.style.overflow=''; }
+function closeMine(){ paKeep(); photoViewClose(); var ov=document.getElementById('msheet'); if(ov) ov.hidden=true; MINE=null; PHOTO=null; document.body.style.overflow=notesUp()?'hidden':''; }
 function renderMine(){
   var ov=document.getElementById('msheet'); if(!ov||!MINE) return;
   if(MINEVIEW==='post') return renderPost();
@@ -7975,7 +8170,7 @@ function comicShare(b,auto){
   else send('story-image',{n:(window.__storyImgs||[]).length,style:COMICSTYLE},fin);
 }
 function closeStory(){ var ov=document.getElementById('storysheet'); if(ov) ov.hidden=true; document.body.style.overflow=''; }
-function closeDetail(){ var det=document.getElementById('det'); det.hidden=true; det.querySelector('.detb').innerHTML=''; document.body.style.overflow=''; }
+function closeDetail(){ var det=document.getElementById('det'); det.hidden=true; det.querySelector('.detb').innerHTML=''; document.body.style.overflow=notesUp()?'hidden':''; }
 document.addEventListener('click',function(e){ if(e.target.id==='det') closeDetail(); });
 (function(){
   var hdr=document.querySelector('.hdr'); if(!hdr) return;
@@ -8212,6 +8407,11 @@ document.addEventListener('click',function(e){
   if(act==='emo-new'&&EMO&&!EMO.busy&&!EMO.sending) emoLoad();
   if(act==='emo-wait'&&EMO&&!EMO.sending){ EMO.wait=emoNextWait(EMO.wait); EMOJIWAIT=EMO.wait; if(SET&&SET.cfg) SET.cfg.emojiWait=EMO.wait; send('cfg',{k:'emojiWait',v:EMO.wait}); emoLoad(900); }
   if(act==='person') personOpen(t.dataset.epid,t.dataset.name);
+  if(act==='notes') notesOpen();
+  if(act==='notes-close') notesClose();
+  if(act==='notes-retry') notesLoad();
+  if(act==='notes-filter'){ NFILT=t.dataset.v; notesRender(true); }
+  if(act==='note-go'&&NOTES&&NOTES.items[+t.dataset.i]) noteGo(NOTES.items[+t.dataset.i]);
   if(act==='person-close') personClose();
   if(act==='person-sent') personSent();
   if(act==='person-rule') personRuleSet(t.dataset.v);

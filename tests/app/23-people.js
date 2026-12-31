@@ -17,7 +17,7 @@ module.exports = { n: 23, title: 'Emoji dates and people left out', run: async (
   const wait = (emu) => text(emu, '#esheet .emwait');
 
   // who is waiting, from a first look
-  const e0 = await opened(browser, { ai: fakeAI() }, 'first look');
+  const e0 = await opened(browser, { ai: fakeAI(), data: { people: {} } }, 'first look');   // not the demo's own emoji dates
   const all = await people(e0), todo = all.filter((x) => x.group === 'todo');
   check(todo.length >= 5 && todo.every((x) => /None yet/.test(x.chip)), `nobody waiting has had an emoji yet, and their line says so (${todo.length})`);
   await e0.close();
@@ -80,7 +80,7 @@ module.exports = { n: 23, title: 'Emoji dates and people left out', run: async (
   {
     console.log('  · leaving people out');
     const ai = fakeAI(), kudos = [], strava = { kudos };
-    const e = await opened(browser, { ai, strava, settings: { cfg: { emojiShare: 100 } } }, 'left out');
+    const e = await opened(browser, { ai, strava, data: { people: {} }, settings: { cfg: { emojiShare: 100 } } }, 'left out');
     const rule = async (v) => { await until(() => has(e, '#psheet .prule'), 3000); await tap(e, `#psheet [data-act="person-rule"][data-v="${v}"]`); await until(async () => !(await has(e, '#psheet .prule')), 5000); };
     const n = todo.length;
     await tap(e, `section.person[data-pid="${A.pid}"] .echip`);

@@ -22,7 +22,7 @@ module.exports = { n: 24, title: 'Emoji dates from Strava, and long runs', run: 
   const routes = [{ match: /strava\.com\/feed\/activity\/\d+\/comments/, respond: (req) => { const id = /activity\/(\d+)/.exec(req.url)[1]; asked.push(id); return { json: lists[id] || [] }; } }];
   {
     console.log('  · emojis the app didn\'t send');
-    const e = await opened(browser, { ai: fakeAI(), density: 'tiny', routes, settings: { cfg: { emojiShare: 100 } } }, 'looked up');
+    const e = await opened(browser, { ai: fakeAI(), density: 'tiny', routes, data: { people: {} }, settings: { cfg: { emojiShare: 100 } } }, 'looked up');
     const mark = (x) => pg(e).evaluate((pid) => { const m = document.querySelector(`section.person[data-pid="${pid}"] .tlast`); return m.hidden ? '' : m.textContent; }, x.pid);
     check(await until(async () => (await mark(A)) === '😀0d', 20000), 'one found in Strava\'s comments shows on their line');
     check(await until(() => /emoji dates: comments read on \d+ of \d+ activities, 5 days back; 1 new date/.test(log(e)), 20000), 'the log says what was read');
