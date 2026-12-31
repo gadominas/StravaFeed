@@ -2,6 +2,20 @@
 
 All notable changes to Strava Daily Digest. Generated from `releases.json`; edit that file, not this one.
 
+## 1.53.0 (2026-12-31): Your notifications, one tap away
+
+- 🔔 **A bell for your notifications**: Who gave you kudos, commented, liked your comments or followed you, with the number of new ones.
+- 🗂️ **Sorted for you**: By day, with a filter for kudos, comments, likes and followers.
+- 👆 **Straight to it**: Tap one to open the activity it's about.
+
+**Changes**
+
+- 🔔 in the header, next to Settings, with the number of new notifications
+- The list comes from Strava's own bell; opening it marks them read on Strava too
+- The last 400 it has seen are kept in the app's folder, so the list grows beyond what Strava shows; logging out clears them
+- Your activities of today and yesterday, and friends' on the page, open in the digest; everything else opens in Strava
+- When Strava doesn't answer, the kept ones show, with Try again
+
 ## 1.52.0 (2026-12-30): Long runs, and emojis it missed
 
 - 🏃 **Long runs stand out**: Runs of 10 km or more get their distance highlighted. Set your own number in Settings.

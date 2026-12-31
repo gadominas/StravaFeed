@@ -3,6 +3,36 @@
   "script": "Strava Daily Digest.js",
   "releases": [
     {
+      "version": "1.53.0",
+      "date": "2026-12-31",
+      "title": "Your notifications, one tap away",
+      "highlights": [
+        {
+          "icon": "🔔",
+          "title": "A bell for your notifications",
+          "text": "Who gave you kudos, commented, liked your comments or followed you, with the number of new ones."
+        },
+        {
+          "icon": "🗂️",
+          "title": "Sorted for you",
+          "text": "By day, with a filter for kudos, comments, likes and followers."
+        },
+        {
+          "icon": "👆",
+          "title": "Straight to it",
+          "text": "Tap one to open the activity it's about."
+        }
+      ],
+      "changes": [
+        "🔔 in the header, next to Settings, with the number of new notifications",
+        "The list comes from Strava's own bell; opening it marks them read on Strava too",
+        "The last 400 it has seen are kept in the app's folder, so the list grows beyond what Strava shows; logging out clears them",
+        "Your activities of today and yesterday, and friends' on the page, open in the digest; everything else opens in Strava",
+        "When Strava doesn't answer, the kept ones show, with Try again"
+      ],
+      "fixes": []
+    },
+    {
       "version": "1.52.0",
       "date": "2026-12-30",
       "title": "Long runs, and emojis it missed",
