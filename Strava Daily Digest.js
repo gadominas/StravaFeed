@@ -153,7 +153,7 @@ const AI_INVITE = {
 };
 
 // This build's version. When releasing, bump it and add a matching entry to releases.json (see docs/RELEASING.md).
-const VERSION = '1.53.0';
+const VERSION = '1.53.1';
 const APP_ID = 'stravafeed';   // unique per app, never changes
 
 // ───────── Blueprints ─────────
@@ -4937,17 +4937,18 @@ button.all{width:100%;margin:0 0 14px;padding:12px}
 #nsheet[hidden]{display:none}
 #nsheet .msp{height:88vh}
 #nsheet .msb{gap:0;padding-top:0;overscroll-behavior:contain}
-.nfil{display:flex;gap:7px;overflow-x:auto;padding:10px 0;position:sticky;top:0;z-index:1;background:var(--bg);scrollbar-width:none;flex:none}
+.nfil{display:flex;gap:7px;overflow-x:auto;margin:0 -16px;padding:10px 16px;position:sticky;top:0;z-index:1;background:var(--bg);scrollbar-width:none;flex:none}
 .nfil::-webkit-scrollbar{display:none}
 .nfil button{flex:none;padding:8px 13px;background:var(--soft);color:var(--fg);font-size:14px;font-weight:600;white-space:nowrap}
 .nfil button.on{background:var(--accent);color:#fff}
-.nday{margin:14px 2px 4px;font-size:13px;font-weight:700;color:var(--mut)}
-.nrow{display:flex;align-items:flex-start;gap:12px;width:100%;padding:11px 4px;border-radius:12px;background:none;color:var(--fg);text-align:left;font-weight:400;min-height:44px}
+.nday{margin:16px 0 2px;font-size:13px;font-weight:700;color:var(--mut)}
+.nrow{display:flex;align-items:flex-start;gap:14px;width:100%;padding:12px 0;border-radius:0;background:none;color:var(--fg);text-align:left;font-weight:400;min-height:66px}
+.nrow+.nrow{border-top:1px solid var(--line)}
 .nrow .nav{position:relative;flex:none}
 .nrow .nav>i{position:absolute;right:-6px;bottom:-5px;width:21px;height:21px;border-radius:50%;background:var(--bg);display:grid;place-items:center;font-style:normal;font-size:12px}
-.nrow .ntx{flex:1;min-width:0;font-size:calc(15px * var(--ts));line-height:1.35;overflow-wrap:anywhere}
-.nrow .ntx small{display:block;margin-top:2px;color:var(--mut);font-size:12.5px}
-.nrow .ndot{flex:none;width:9px;height:9px;margin-top:6px;border-radius:50%;background:var(--accent)}
+.nrow .ntx{flex:1;min-width:0;align-self:center;font-size:calc(15px * var(--ts));line-height:1.35;overflow-wrap:anywhere}
+.nrow .ntm{flex:none;max-width:32%;display:flex;flex-direction:column;align-items:flex-end;gap:7px;color:var(--mut);font-size:calc(12.5px * var(--ts));line-height:calc(20px * var(--ts));font-variant-numeric:tabular-nums;text-align:right;overflow-wrap:anywhere}
+.nrow .ndot{flex:none;width:9px;height:9px;border-radius:50%;background:var(--accent)}
 .hico{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block}
 .hrow{display:flex;align-items:center;gap:8px}
 .seg{flex:1;min-width:0;display:flex;gap:2px;padding:3px;border-radius:999px;background:var(--card);overflow-x:auto;scrollbar-width:none}
@@ -5235,6 +5236,7 @@ body.loading .loadst{display:block}
 .mtt small{display:block;color:var(--mut);font-size:13px}
 .mbtn{width:40px;height:40px;border-radius:50%;padding:0;background:var(--soft);color:var(--fg);font-size:18px;flex:none}
 .msb{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:14px 16px;display:flex;flex-direction:column;gap:18px}
+.msb>*{flex-shrink:0}   /* a long list scrolls; it never squeezes its rows into each other */
 .msect{font-size:16px;margin-bottom:8px}
 .mbox{display:flex;align-items:center;gap:12px;width:100%;padding:12px;border-radius:14px;background:var(--card);color:var(--fg);text-align:left;font-weight:400;font-size:14px;line-height:1.35}
 .mbox.muted{color:var(--mut)}
@@ -7270,7 +7272,7 @@ function notesRender(top){
       var d=noteDay(n); if(d!==day){ day=d; h+='<h3 class="nday">'+escH(d)+'</h3>'; }
       var who=(n.parts.filter(function(p){ return p.b; })[0]||{}).t||'', ic=(NKINDS.filter(function(k){ return k[0]===n.kind; })[0]||[])[2]||'✨';
       h+='<button class="nrow" data-act="note-go" data-i="'+i+'"><span class="nav">'+avH({name:n.kind==='other'?'✨':who||'★',avatar:n.icon},42)+(n.kind==='other'&&!n.icon?'':'<i aria-hidden="true">'+ic+'</i>')+'</span><span class="ntx">'+
-        n.parts.map(function(p){ return p.b?'<b>'+escH(p.t)+'</b>':escH(p.t); }).join('')+'<small>'+escH(noteWhen(n))+'</small></span>'+(n.unread?'<span class="ndot" role="img" aria-label="New"></span>':'')+'</button>';
+        n.parts.map(function(p){ return p.b?'<b>'+escH(p.t)+'</b>':escH(p.t); }).join('')+'</span><span class="ntm"><span>'+escH(noteWhen(n))+'</span>'+(n.unread?'<span class="ndot" role="img" aria-label="New"></span>':'')+'</span></button>';
     });
   }
   b.innerHTML=h; if(top) b.scrollTop=0;

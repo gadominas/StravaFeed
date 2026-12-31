@@ -2,6 +2,7 @@
 //     comments, likes of your comments, followers and the rest), by day, with filters. Opening it marks them read on
 //     Strava. What was seen is kept, so the list goes further back than Strava's. A tap opens your activity, a friend's,
 //     or Strava. When Strava doesn't answer, the kept ones show and the sheet says so.
+//     However long the list, the text and the phone's width, no row runs into another, and no text into the time.
 'use strict';
 const { fakeAI } = require('../lib/fake-ai');
 
@@ -24,7 +25,7 @@ module.exports = { n: 25, title: 'Notifications', run: async (browser, H) => {
     { match: /notifications\/num_new_notifications/, respond: () => ({ json: w.count }) },
     { match: /notifications\/mark_all_read/, respond: (req) => { w.reads++; w.method = req.method; w.token = (req.headers || {})['x-csrf-token'] || ''; w.count = 0; w.list = w.list.map((n) => n && n.id ? Object.assign({}, n, { read: true }) : n); return { json: { success: true } }; } },
     { match: /frontend\/athlete\/notifications$/, respond: () => (w.status === 200 ? { json: w.list } : { status: w.status, body: 'no', contentType: 'text/html' }) }]; return w; };
-  const rows = (emu) => pg(emu).evaluate(() => [...document.querySelectorAll('#nsheet .nrow')].map((r) => ({ text: [...r.querySelector('.ntx').childNodes].filter((n) => n.nodeName !== 'SMALL').map((n) => n.textContent).join(''), bold: [...r.querySelectorAll('.ntx b')].map((b) => b.textContent), time: r.querySelector('small').textContent, kind: (r.querySelector('.nav > i') || { textContent: '✨' }).textContent, dot: !!r.querySelector('.ndot') })));
+  const rows = (emu) => pg(emu).evaluate(() => [...document.querySelectorAll('#nsheet .nrow')].map((r) => ({ text: r.querySelector('.ntx').textContent, bold: [...r.querySelectorAll('.ntx b')].map((b) => b.textContent), time: r.querySelector('.ntm > span').textContent, kind: (r.querySelector('.nav > i') || { textContent: '✨' }).textContent, dot: !!r.querySelector('.ndot') })));
   const opensInStrava = (emu) => { const out = []; const o = emu.o.log; emu.o.log = (l) => { out.push(l); o(l); }; return out; };
 
   const w = world();
@@ -80,4 +81,35 @@ module.exports = { n: 25, title: 'Notifications', run: async (browser, H) => {
   await tap(e2, '#cfgsheet [data-act="logout"]'); await tap(e2, '#cfgsheet [data-act="logout"]');
   check(await until(() => (file(e2) || []).length === 0, 20000), 'logging out clears them');
   await e2.close();
+
+  console.log('  · a long list: nothing overlaps');
+  const texts = [
+    '<strong>André Spínola</strong> liked your comment: "Ending a year with a PR! This..."',
+    '<strong>Gediminas Simutis</strong> and 1 other commented on <strong>2 + 0 + 2 + 7 =11 🐐🥰</strong>.',
+    '<strong>Victor Larocque</strong> liked your comment: "☕️🏃🙌"',
+    '<strong>Neda Rubavičiūtė</strong> and 31 others gave you kudos on <strong>Zero Salad in the System</strong>',
+    '<strong>Aleksandra-Konstancija Wojciechowska-Brzęczyszczykiewicz</strong> commented on <strong>Naujametinis_bėgimas_aplink_visą_Vilniaus_miestą_ir_atgal</strong>: a long one that goes on for three or four lines on a small phone.',
+  ];
+  const many = Array.from({ length: 131 }, (_, i) => ({ id: 1000 + i, category: ['reaction-received', 'comment-created', 'reaction-received', 'gave-kudos', 'comment-created'][i % 5], text: texts[i % 5], read: i > 2, icon: '', actionable_link: '/activities/1', display_date: i === 7 ? 'praėjusį pirmadienį vakare' : i < 40 ? `Today at ${1 + i % 9}:0${i % 10} AM` : `Oct ${20 - Math.floor(i / 20)}, 2026 at 3:08 PM` }));
+  for (const [textSize, width] of [[1, 440], [1, 320], [1.25, 375]]) {
+    const w3 = world({ list: many, count: 3 });
+    const e3 = await opened(browser, { ai: fakeAI(), routes: w3.routes, settings: { textSize } }, `text ${textSize}, ${width} wide`);
+    await pg(e3).setViewportSize({ width, height: 800 });
+    await tap(e3, '.hdr [data-act="notes"]'); await until(async () => (await rows(e3)).length === 131, 8000);
+    const bad = await pg(e3).evaluate(() => {
+      const box = document.querySelector('#nsheet .msb'), out = [], r = (el) => el.getBoundingClientRect(), hit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+      const lines = (el) => { const g = document.createRange(); g.selectNodeContents(el); return [...g.getClientRects()].filter((x) => x.width); };
+      const kids = [...box.children]; kids.forEach((k, i) => { if (i && r(k).top < r(kids[i - 1]).bottom - 0.5) out.push('block ' + i + ' over the one before'); });
+      document.querySelectorAll('#nsheet .nrow').forEach((n, i) => {
+        const me = r(n), tx = lines(n.querySelector('.ntx')), tm = lines(n.querySelector('.ntm')), av = r(n.querySelector('.nav'));
+        if (tx.concat(tm, [av]).some((x) => x.top < me.top - 0.5 || x.bottom > me.bottom + 0.5 || x.right > me.right + 0.5)) out.push('row ' + i + ' spills out');
+        if (tx.some((a) => tm.some((b) => hit(a, b)) || hit(a, av))) out.push('row ' + i + ' text over time or picture');
+      });
+      if (box.scrollWidth > box.clientWidth + 1) out.push('wider than the sheet');
+      return out;
+    });
+    check(!bad.length, `131 rows, each in its own space${bad.length ? ': ' + bad.slice(0, 4).join('; ') + ` (${bad.length})` : ''}`);
+    if (process.env.SHOT) await pg(e3).screenshot({ path: `/tmp/long-${textSize}-${width}.png` });
+    await e3.close();
+  }
 } };
