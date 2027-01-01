@@ -2,6 +2,24 @@
 
 All notable changes to Strava Daily Digest. Generated from `releases.json`; edit that file, not this one.
 
+## 1.53.2 (2027-01-01): When Strava says too many
+
+- ⏸ **Stops when Strava does**: After too many comments or kudos in a short time, sending stops, and the app says when to try again.
+- 😀 **Your emojis stay ready**: Those not sent keep their emojis while the sheet is open, so you don't pick them again.
+- 📷 **Missing photos are back**: Photos the app took for broken links show again.
+
+**Changes**
+
+- Strava's limit (HTTP 429) on comments, kudos and comment likes is explained in words; nothing more is asked for a minute
+- Send all and 👍 All stop at the limit instead of trying everyone
+- The start-up log notes how many people got an emoji comment before the limit
+- Longer messages stay on screen longer
+
+**Fixes**
+
+- Each comment Strava refused for being too many was tried a second time through its page
+- Photo links in encoded data on Strava's activity pages ran into each other and were left out as broken
+
 ## 1.53.1 (2026-12-31): Notifications you can read
 
 - 📐 **Nothing overlaps any more**: Every notification takes the room its text needs, however long the list is.

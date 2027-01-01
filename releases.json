@@ -3,6 +3,38 @@
   "script": "Strava Daily Digest.js",
   "releases": [
     {
+      "version": "1.53.2",
+      "date": "2027-01-01",
+      "title": "When Strava says too many",
+      "highlights": [
+        {
+          "icon": "⏸",
+          "title": "Stops when Strava does",
+          "text": "After too many comments or kudos in a short time, sending stops, and the app says when to try again."
+        },
+        {
+          "icon": "😀",
+          "title": "Your emojis stay ready",
+          "text": "Those not sent keep their emojis while the sheet is open, so you don't pick them again."
+        },
+        {
+          "icon": "📷",
+          "title": "Missing photos are back",
+          "text": "Photos the app took for broken links show again."
+        }
+      ],
+      "changes": [
+        "Strava's limit (HTTP 429) on comments, kudos and comment likes is explained in words; nothing more is asked for a minute",
+        "Send all and 👍 All stop at the limit instead of trying everyone",
+        "The start-up log notes how many people got an emoji comment before the limit",
+        "Longer messages stay on screen longer"
+      ],
+      "fixes": [
+        "Each comment Strava refused for being too many was tried a second time through its page",
+        "Photo links in encoded data on Strava's activity pages ran into each other and were left out as broken"
+      ]
+    },
+    {
       "version": "1.53.1",
       "date": "2026-12-31",
       "title": "Notifications you can read",
