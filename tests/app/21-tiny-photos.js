@@ -73,4 +73,22 @@ module.exports = { n: 21, title: 'Photo previews in Tiny', run: async (browser, 
     check((await slides(e)).all === 3 && await pg(e).evaluate(() => [...document.querySelectorAll('#lb .lbi')].every((d) => /didn’t load/.test(getComputedStyle(d, '::after').content) && getComputedStyle(d.querySelector('img')).display === 'none')), 'the viewer says the photo didn\'t load, instead of a broken picture');
     await e.close();
   }
+
+  {
+    console.log('  · photo links inside data written as text on the activity page');
+    const none = people.find((x) => !x.photos), url = (n) => `https://dgtzuqphqg23d.cloudfront.net/AbCdEfGhIjKlMnOpQr${n}-1536x2048.jpg`;
+    const data = [1, 2, 3].map((n) => ({ photo_id: 'p' + n, thumbnail: url(n), large: url(n), video: null, lat: 54.6872, lng: 25.2797, owner_id: 123456 }));
+    const html = `<html><body><img src="${url(1)}"><div data-react-props="${JSON.stringify({ items: data }).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"></div></body></html>`;
+    const act = await (async () => { const x = await opened(browser, { ai: fakeAI(), density: 'tiny' }, 'who'); const id = await pg(x).evaluate((pid) => document.querySelector(`section.person[data-pid="${pid}"] .act`).dataset.id, none.pid); await x.close(); return id; })();
+    const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'), asked = [];
+    const e = await opened(browser, { ai: fakeAI(), density: 'tiny', routes: [
+      { match: (u) => new RegExp(`strava\\.com/activities/${act}$`).test(u), respond: () => ({ body: html, contentType: 'text/html' }) },
+      { match: /dgtzuqphqg23d/, respond: (req) => { asked.push(req.url); return /^https:[^&"%]+-1536x2048\.jpg$/.test(req.url) ? { body: PNG, contentType: 'image/png' } : { status: 400, body: 'no', contentType: 'text/plain' }; } }] }, 'encoded');
+    const shown = () => pg(e).evaluate((pid) => [...document.querySelectorAll(`section.person[data-pid="${pid}"] .tacts img[data-photo]`)].map((i) => i.getAttribute('src')), none.pid);
+    check(await until(async () => (await shown()).length === 3, 20000), `all three show (${(await shown()).length})`);
+    await sleep(2000);
+    check((await shown()).length === 3 && asked.length > 0 && asked.every((u) => u.length < 90), 'each link ends where it should');
+    check(!/links don't open/.test(log(e)) && !/quot|lat|owner/.test(log(e)), 'nothing is left out, and no data lands in the log');
+    noErrors(e); await e.close();
+  }
 } };

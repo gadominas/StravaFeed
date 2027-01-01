@@ -2,7 +2,7 @@
 //     kudos, asks the AI once for an emoji-only comment for each, and shows the queue to review: emoji only (any letters
 //     the AI adds are dropped, a missing one gets a fallback), edit, 🔁 another idea, ✕ leave out, ➤ send one, then
 //     😀 Send all (two taps) sends the rest one by one. Nobody with your kudos is ever in it; Strava refusing one marks
-//     that row and the rest still go. 100% picks everyone; without an AI key nothing is asked.
+//     that row and the rest still go; Strava saying “too many” (429) stops the batch and keeps the rest. 100% picks everyone; without an AI key nothing is asked.
 'use strict';
 const { fakeAI } = require('../lib/fake-ai');
 
@@ -96,6 +96,29 @@ module.exports = { n: 19, title: 'Emoji comments', run: async (browser, H) => {
     check(/fail/.test(after.find((x) => x.id === failId.v).cls) && after.filter((x) => /sent/.test(x.cls)).length === all.length - 1, 'the one Strava refused is marked to try again, the rest are sent');
     check(await until(() => text(emu, '#toast').then((t) => new RegExp(`${all.length - 1} of ${all.length} sent`).test(t)), 4000), 'the toast says how many went');
     check(await has(emu, `#esheet [data-act="emo-send"][data-eid="${failId.v}"]`), 'and ↻ can send the refused one again');
+    noErrors(emu); await emu.close();
+  }
+  {
+    console.log('  · Strava says too many (HTTP 429)');
+    const posts = [], full = { v: 99 }, log = (emu) => String([...emu.files.entries()].filter(([k]) => /log/i.test(k)).map(([, v]) => v).join('\n'));
+    const routes = [{ match: (url, req) => /strava\.com\/feed\/activity\/\d+\/comment$/.test(url) && (req.method || 'GET') !== 'GET', respond: (req) => {
+      posts.push(/activity\/(\d+)\/comment/.exec(req.url)[1]); return posts.length > full.v ? { status: 429, body: 'Too Many Requests', contentType: 'text/plain' } : null; } }];
+    const emu = await opened(browser, { ai: fakeAI(), routes, settings: { cfg: { emojiShare: 100 } } }, 'too many');
+    await tap(emu, '.hdr [data-act="emoji-open"]'); await ready(emu);
+    const all = await rows(emu); full.v = 2;
+    await tap(emu, '#esheet [data-act="emo-all"]'); await tap(emu, '#esheet [data-act="emo-all"]');
+    check(await until(() => has(emu, '#esheet .emlimit'), 30000), 'the sheet says Strava paused your comments');
+    await sleep(1500);
+    check(posts.length === 3, `it stops right there: no second try, nobody else asked (${posts.length} requests)`);
+    const t = await text(emu, '#esheet .emlimit');
+    check(/too many in a short time\. Try again in an hour or so/.test(t) && t.includes(`2 sent, ${all.length - 2} not sent`), 'with how many went and when to try again');
+    const now = await rows(emu);
+    check(now.filter((x) => /sent/.test(x.cls)).length === 2 && !now.some((x) => /fail|sending/.test(x.cls)) && now.every((x, i) => x.emoji === all[i].emoji || /sent/.test(x.cls)), 'the rest keep their emojis, ready to send');
+    check(/comments: Strava said too many \(HTTP 429\); people with an emoji comment from you: 2 in the last hour/.test(log(emu)), 'the log says after how many');
+    const left = now.filter((x) => !/sent/.test(x.cls))[0].id;
+    await tap(emu, `#esheet [data-act="emo-send"][data-eid="${left}"]`); await sleep(1500);
+    check(posts.length === 3 && await has(emu, '#esheet .emlimit'), 'tapping ➤ again right away doesn\'t ask Strava');
+    if (process.env.SHOT) await pg(emu).screenshot({ path: '/tmp/limit.png' });
     noErrors(emu); await emu.close();
   }
   {

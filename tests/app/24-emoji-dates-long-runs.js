@@ -25,7 +25,7 @@ module.exports = { n: 24, title: 'Emoji dates from Strava, and long runs', run: 
     const e = await opened(browser, { ai: fakeAI(), density: 'tiny', routes, data: { people: {} }, settings: { cfg: { emojiShare: 100 } } }, 'looked up');
     const mark = (x) => pg(e).evaluate((pid) => { const m = document.querySelector(`section.person[data-pid="${pid}"] .tlast`); return m.hidden ? '' : m.textContent; }, x.pid);
     check(await until(async () => (await mark(A)) === '😀0d', 20000), 'one found in Strava\'s comments shows on their line');
-    check(await until(() => /emoji dates: comments read on \d+ of \d+ activities, 5 days back; 1 new date/.test(log(e)), 20000), 'the log says what was read');
+    check(await until(() => /emoji dates: comments read on \d+ of \d+ activities, 5 days back \(\d+ had any in the feed\); 1 new date/.test(log(e)), 20000), 'the log says what was read');
     check((saved(e)[A.pid] || {}).text === '💗✨', 'and is kept');
     check(await mark(B) === '' && await mark(C) === '', 'words with an emoji, or someone else\'s emojis, don\'t count');
     check(await pg(e).evaluate((id) => +document.querySelector(`.act[data-id="${id}"] .cc`).textContent, A.act) === A.cc + 1, 'the 💬 number is put right');

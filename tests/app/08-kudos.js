@@ -51,4 +51,18 @@ module.exports = { n: 8, title: 'Kudos and 👍 All', run: async (browser, H) =>
     check(await until(() => text(emu, '.allk').then((t) => /All 1/.test(t)), 5000), '👍 All now says 1');
     noErrors(emu); await emu.close();
   }
+
+  {
+    console.log('  · Strava says too many (HTTP 429)');
+    const asked = [];
+    const routes = [{ match: (url) => /strava\.com\/feed\/activity\/\d+\/kudo$/.test(url), respond: (req) => { asked.push(req.url); return asked.length > 1 ? { status: 429, headers: { 'Retry-After': '1800' }, body: 'Too Many Requests', contentType: 'text/plain' } : { json: {} }; } }];
+    const emu = await opened(browser, { ai: fakeAI(), routes }, 'too many');
+    const n = (await waiting(emu)).length;
+    await tap(emu, '.allk'); await tap(emu, '.allk');
+    check(await until(() => text(emu, '#kov .ksub').then((t) => /Strava paused your kudos/.test(t)), 20000), 'the party says Strava paused your kudos');
+    check(/Try again in (about 30 minutes|an hour or so)/.test(await text(emu, '#kov .ksub')), 'and when to try again');
+    check(asked.length === 2, `the others aren't asked for (${asked.length} requests for ${n})`);
+    check((await waiting(emu)).length === n - 1, 'and keep waiting on their cards');
+    noErrors(emu); await emu.close();
+  }
 } };

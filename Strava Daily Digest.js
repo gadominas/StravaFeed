@@ -153,7 +153,7 @@ const AI_INVITE = {
 };
 
 // This build's version. When releasing, bump it and add a matching entry to releases.json (see docs/RELEASING.md).
-const VERSION = '1.53.1';
+const VERSION = '1.53.2';
 const APP_ID = 'stravafeed';   // unique per app, never changes
 
 // ───────── Blueprints ─────────
@@ -583,7 +583,7 @@ async function main() {
     if (looking || closed || !feed || !dataLoaded) return;
     looking = true;
     const stop = () => closed || token !== viewToken, today = dayKey(new Date()), deep = emojiSeen.deep !== today;
-    let read = 0, withAny = 0; const before = JSON.stringify(peopleNotes);
+    let read = 0, withAny = 0, have = 0; const before = JSON.stringify(peopleNotes);
     try {
       let mine = feed.myName(); const me = String(feed.me() || '');
       if (!mine) { try { mine = ((await sx(`__SD.whoAmI(${JSON.stringify(me)})`, cfg('pageWait') * 1000)) || {}).name || ''; } catch (e) {} }
@@ -600,7 +600,7 @@ async function main() {
         try { got = (await sx(`__SD.commentsMany(${JSON.stringify(part.map(a => String(a.id)))}, 4)`, cfg('detailsWait') * 2000)) || {}; } catch (e) { continue; }
         const counts = {};
         for (const a of part) {
-          const list = got[a.id] || []; read++; ids[a.id] = now;
+          const list = got[a.id] || []; read++; if (a.comments > 0) have++; ids[a.id] = now;
           if (!list.length) continue;
           withAny++;
           feed.update(a.id, x => { if (list.length >= (x.cmts || []).length) x.cmts = list; if (list.length > (x.comments || 0)) { x.comments = list.length; counts[a.id] = list.length; } });
@@ -615,7 +615,7 @@ async function main() {
       looking = false;
       if (read) {
         const was = JSON.parse(before), found = Object.keys(peopleNotes).filter(k => (peopleNotes[k].at || 0) > ((was[k] || {}).at || 0)).length;
-        startLog(`emoji dates: comments read on ${withAny} of ${read} activities${deep ? ', 5 days back' : ''}; ${found} new ${found === 1 ? 'date' : 'dates'}`);
+        startLog(`emoji dates: comments read on ${withAny} of ${read} activities${deep ? ', 5 days back' : ''} (${have} had any in the feed); ${found} new ${found === 1 ? 'date' : 'dates'}`);
         if (withAny || read < 10) write('emoji-seen', emojiSeen);   // nothing readable at all: try again next time
       }
     }
@@ -855,7 +855,7 @@ async function main() {
     }
     if (head === 'comment-like') {
       let r;
-      try { r = await likeComment(sx, String(p.aid), String(p.cid || ''), String(p.text || ''), p.on === '1'); }
+      try { r = await unlessLimited('comment likes', () => likeComment(sx, String(p.aid), String(p.cid || ''), String(p.text || ''), p.on === '1')); }
       catch (e) { r = { ok: false, error: e.message }; }
       if (r.unsupported) likeUnsupported = true;
       if (r.ok) track('comment_liked', { like: p.on === '1' });
@@ -866,10 +866,10 @@ async function main() {
     let ok = false, msg = '';
     try {
       if (head === 'kudo') {
-        const r = await sx(`__SD.kudo(${JSON.stringify(p.id)})`, cfg('pageWait') * 1000); ok = !!r.ok; msg = r.error || '';
+        const r = await unlessLimited('kudos', () => sx(`__SD.kudo(${JSON.stringify(p.id)})`, cfg('pageWait') * 1000)); ok = !!r.ok; msg = r.error || '';
         if (ok) { feed.update(p.id, a => { a.hasKudoed = true; a.kudos++; }); saveSnapshot(feed); track('kudos_sent'); }
       } else if (head === 'comment') {
-        const r = await postComment(sx, String(p.id), String(p.text || ''));
+        const r = await unlessLimited('comments', () => postComment(sx, String(p.id), String(p.text || '')));
         ok = !!r.ok; msg = r.error || '';
         if (r.via) console.log('Comment sent via ' + r.via);
         if (ok) { feed.update(p.id, a => { a.comments++; }); if (p.emoji === '1' || onlyEmoji(p.text)) {
@@ -2793,6 +2793,26 @@ function learnCommentRequest(req, id, text) {
   }
 }
 
+// ── Strava's own limit ──
+// Too many comments, kudos or likes in a short time and Strava refuses more for a while (HTTP 429), on its website and in
+// its app too. The app then stops: no second try, the rest of a batch isn't sent, and for a minute nothing more is asked.
+const limited = {};   // kind → when, and what was said
+function strainedBy(kind, r) {
+  if (!r || !r.limit) return r;
+  const mins = r.retry > 0 ? Math.ceil(r.retry / 60) : 0, when = mins ? `in about ${mins < 90 ? mins + (mins === 1 ? ' minute' : ' minutes') : Math.round(mins / 60) + ' hours'}` : 'in an hour or so; it can take up to a day';
+  const ats = Object.values(peopleNotes).map(n => n.at || 0), since = (h) => ats.filter(t => t > Date.now() - h * 3600e3).length;
+  startLog(`${kind}: Strava said too many (HTTP 429)${r.retry ? ', wait ' + r.retry + ' s' : ''}; people with an emoji comment from you: ${since(1)} in the last hour, ${since(24)} in the last day`);
+  limited[kind] = { at: Date.now(), error: `Strava paused your ${kind}: too many in a short time. Try again ${when}.` };
+  return { ok: false, limit: true, error: limited[kind].error };
+}
+async function unlessLimited(kind, ask) {
+  const l = limited[kind];
+  if (l && Date.now() - l.at < 60e3) return { ok: false, limit: true, error: l.error };
+  const r = strainedBy(kind, await ask());
+  if (r && r.ok) delete limited[kind];
+  return r;
+}
+
 async function postComment(sx, id, text) {
   if (Keychain.contains(KC_COMMENT_TPL)) {
     try {
@@ -3026,7 +3046,7 @@ async function checkPhotos(acts) {
   return lost;
 }
 // A link's shape for the log, without what identifies the photo
-const photoShape = (u) => String(u).replace(/\?.*$/, '?…').replace(/^(https?:\/\/[^\/]+)(.*)$/, (m, h, rest) => h + rest.replace(/[\w-]{12,}/g, (x) => '…' + ((/-\d+x\d+$/.exec(x) || [''])[0])));
+const photoShape = (u) => String(u).replace(/(?:&quot;|["<>\s]).*$/, '…').replace(/\?.*$/, '?…').replace(/^(https?:\/\/[^\/]+)(.*)$/, (m, h, rest) => h + rest.replace(/[\w-]{12,}/g, (x) => '…' + ((/-\d+x\d+$/.exec(x) || [''])[0])));
 
 function derive(a) {
   if (deadPhotos.size) a.photos = a.photos.filter(photoAlive);
@@ -3928,7 +3948,9 @@ function stravaLib() {
     // the page's preview picture is a photo whenever the activity has photos: use it only when it is a map
     if (!res.map && og && /\/maps?\/|mapbox|staticmap|[_-]map\b|\bmap[_-]/i.test(og[1]) && !/logo|default|placeholder/i.test(og[1])) res.map = og[1].replace(/&amp;/g, '&');
     if (!res.photos.length) {
-      const urls = html.match(/https:\/\/dgtzuqphqg23d\.cloudfront\.net\/[^"'\s)\\]+\.(?:jpe?g|png)/gi) || [];
+      // the links also sit in data written as text (&quot;large&quot;:&quot;https…): without decoding it, several run into one
+      const plain = html.replace(/&(?:quot|#34|#x22);/gi, '"').replace(/&amp;/gi, '&').replace(/\\\//g, '/');
+      const urls = plain.match(/https:\/\/dgtzuqphqg23d\.cloudfront\.net\/[^"'\s)\\<>&]+\.(?:jpe?g|png)/gi) || [];
       res.photos = SD.photos({ photos: urls });
     }
     return res;
@@ -4012,6 +4034,7 @@ function stravaLib() {
         });
         if (r.ok) return { ok: true, path };
         last = `HTTP ${r.status}`;
+        if (r.status === 429) return { ok: false, error: last, limit: true, retry: +r.headers.get('Retry-After') || 0 };
       } catch (e) { last = String(e); }
     }
     return { ok: false, error: last };
@@ -4033,7 +4056,8 @@ function stravaLib() {
       try { const j = JSON.parse(t); if (j && j.errors && j.errors.length) return { ok: false, error: 'Strava rejected it', definite: true }; } catch (e) {}
       return { ok: true, via: `direct ${r.status}` };
     }
-    // 4xx means Strava refused it, so nothing was posted and the page-based method can be tried safely
+    if (r.status === 429) return { ok: false, error: 'HTTP 429', limit: true, retry: +r.headers.get('Retry-After') || 0 };   // too many: the way of posting is fine, so no second try
+    // any other 4xx means Strava refused it, so nothing was posted and the page-based method can be tried safely
     return { ok: false, error: `HTTP ${r.status}`, definite: r.status >= 400 && r.status < 500 };
   };
 
@@ -4331,6 +4355,7 @@ function stravaLib() {
     try { r = await fetch(fill(tpl.url), { method: tpl.method, credentials: 'include', headers, body: tpl.body ? fill(tpl.body) : undefined }); }
     catch (e) { return { ok: false, error: String(e), definite: false }; }
     if (r.ok) return { ok: true, via: `direct ${r.status}` };
+    if (r.status === 429) return { ok: false, error: 'HTTP 429', limit: true, retry: +r.headers.get('Retry-After') || 0 };
     return { ok: false, error: `HTTP ${r.status}`, definite: r.status >= 400 && r.status < 500 };
   };
   // Likes (or unlikes) one comment with Strava's own button on the activity page.
@@ -4365,7 +4390,7 @@ function stravaLib() {
     btn.click();
     const req = await SD.waitFor(() => window.__SDnet.find(r => r.method !== 'GET' && r.status), 10000);
     if (req && req.status >= 200 && req.status < 300) return { ok: true, via: `${req.method} ${req.url}`, req: { method: req.method, url: String(req.url), body: req.body || null, ct: req.ct || '' } };
-    return { ok: false, error: req ? `Strava answered HTTP ${req.status}` : 'Strava did not respond' };
+    return { ok: false, error: req ? `Strava answered HTTP ${req.status}` : 'Strava did not respond', limit: !!req && req.status === 429 };
   };
 
   SD.findCommentBox = () => [...document.querySelectorAll('textarea, input[type="text"], [contenteditable="true"]')]
@@ -4412,7 +4437,7 @@ function stravaLib() {
     await SD.sleep(800);
     const left = box.isContentEditable ? box.textContent : box.value;
     if (!String(left || '').includes(text) && document.body.innerText.includes(text)) return { ok: true, via: 'page' };
-    return { ok: false, error: req ? `Strava answered HTTP ${req.status}` : 'Strava did not send the comment' };
+    return { ok: false, error: req ? `Strava answered HTTP ${req.status}` : 'Strava did not send the comment', limit: !!req && req.status === 429 };
   };
 
   window.__SD = SD;
@@ -5002,6 +5027,7 @@ button.all{width:100%;margin:0 0 14px;padding:12px}
 .emgo{flex:none;width:38px;height:38px;padding:0;border-radius:50%;font-size:16px}
 .emload{flex:none;width:80px;text-align:center;color:var(--mut);font-size:22px;animation:papulse 1.2s ease-in-out infinite}
 .emok{flex:none;width:40px;height:40px;border-radius:50%;background:#2fbf71;color:#fff;display:grid;place-items:center;font-weight:800}
+.emlimit{margin:0;padding:11px 13px;border-radius:12px;background:var(--soft);color:var(--fg);font-size:calc(14px * var(--ts));line-height:1.45}
 .emrow.sent{opacity:.7}
 .emrow.fail .emin{border-color:#e5484d}
 .emrow.fail .emgo{background:#e5484d}
@@ -6285,7 +6311,8 @@ window.addEventListener('load',function(){ fitTinyChips(); });
 window.addEventListener('resize',function(){ fitTinyChips(); });
 window.__patchSummary=function(text){ var el=document.querySelector('.top .sub'); if(el) el.textContent=text; };
 window.setStatus=function(s){ var el=document.getElementById('st'); if(el) el.textContent=s; };
-function toast(t){ var el=document.getElementById('toast'); el.textContent=t; el.classList.add('on'); clearTimeout(el._t); el._t=setTimeout(function(){el.classList.remove('on');},2400); }
+function toast(t){ var el=document.getElementById('toast'); el.textContent=t; el.classList.add('on'); clearTimeout(el._t); el._t=setTimeout(function(){el.classList.remove('on');},Math.min(7000,Math.max(2400,String(t).length*55))); }
+function paused(msg){ return /^Strava paused your /.test(msg||''); }   // Strava's own limit: stop, don't go on to the next
 function hideToast(){ var el=document.getElementById('toast'); clearTimeout(el._t); el.classList.remove('on'); }
 function markKudo(id,pid){
   document.querySelectorAll('[data-kudo="'+CSS.escape(id)+'"]').forEach(function(b){ b.classList.add('done'); b.disabled=true; b.textContent=b.classList.contains('small')?'✓':'✓ Kudos given'; });
@@ -6304,8 +6331,8 @@ function kudo(btn, done){
   send('kudo',{id:id},function(ok,msg){
     delete btn.dataset.busy; setTimeout(updAll,0);
     if(ok) markKudo(id,pid);
-    else { btn.disabled=false; btn.textContent=old; if(typeof done!=='function') toast('Kudos not sent: '+(msg||'unknown error')); }
-    if(typeof done==='function') done(ok);
+    else { btn.disabled=false; btn.textContent=old; if(typeof done!=='function') toast(paused(msg)?msg:'Kudos not sent: '+(msg||'unknown error')); }
+    if(typeof done==='function') done(ok,msg);
   });
 }
 // Who is waiting for your kudos: not those left out in 😀 › their name
@@ -6342,7 +6369,7 @@ function kudosParty(items){
     w.appendChild(a); w.appendChild(b); st.appendChild(w);
     return {a:a,b:b,x:x-S/2,y:y-S/2};
   });
-  var done=0, okc=0, gap=Math.min(320,2600/Math.max(1,n)), t0=Date.now();
+  var done=0, okc=0, stop='', gap=Math.min(320,2600/Math.max(1,n)), t0=Date.now();
   items.forEach(function(it,i){
     var nd=nodes[i];
     if(!reduce) setTimeout(function(){
@@ -6352,15 +6379,15 @@ function kudosParty(items){
       }); });
       setTimeout(function(){ f.style.opacity='0'; nd.a.classList.remove('hit'); void nd.a.offsetWidth; nd.a.classList.add('hit'); setTimeout(function(){ f.remove(); },260); },700);
     }, 250+i*gap);
-    kudo(it.btn,function(ok){
-      done++; if(ok) okc++;
+    kudo(it.btn,function(ok,msg){
+      done++; if(ok) okc++; else if(paused(msg)) stop=msg;
       nd.a.classList.add(ok?'ok':'bad'); nd.b.textContent=ok?'✓':'!'; nd.b.className='kk '+(ok?'ok':'bad');
       if(done===n){
         var wait=reduce?0:Math.max(0,250+n*gap+700-Date.now()+t0);
         setTimeout(function(){
           title.textContent=okc===n?('Kudos sent to '+n+'! 🎉'):(okc+' of '+n+' kudos sent');
-          sub.textContent=okc===n?'Everyone just got a little boost':'The rest are still waiting on their cards';
-          ov.classList.add('fin'); setTimeout(closeParty,1900);
+          sub.textContent=stop||(okc===n?'Everyone just got a little boost':'The rest are still waiting on their cards');
+          ov.classList.add('fin'); setTimeout(closeParty,stop?5000:1900);
         },wait);
       }
     });
@@ -6510,6 +6537,7 @@ function emoRender(){
     '<button class="ghost sm emnew" data-act="emo-new"'+(E.busy||E.sending?' disabled':'')+'>🎲 New pick</button></div>';
   if(E.busy) h+='<div class="paload"><span class="paspin" aria-hidden="true"></span><div><b>Reading '+E.rows.length+' activities…</b><small>Sport, time of day, weather, distance, climbing, PRs and photos, then an emoji comment for each</small></div></div>';
   if(E.err) h+='<p class="mnote">'+escH(E.err)+'</p>';
+  if(E.limit) h+='<p class="emlimit" role="status"><b>⏸ '+escH(E.limit)+'</b> '+(sent?sent+' sent, ':'')+left+' not sent. Strava does this in its own app too.</p>';
   var out=[]; if(E.recent) out.push(E.recent+' had an emoji '+(E.wait===1?'today':'in the last '+E.wait+' days')); if(E.never) out.push(E.never+' set to no emojis');
   if(out.length) h+='<p class="mnote" id="emout">Not picked: '+out.join(', ')+'.</p>';
   if(!E.busy&&!E.err&&!E.rows.length) h+='<p class="mnote">'+(E.total?'Everyone picked already has your kudos or a comment from you. Try 🎲 New pick.':'Nobody left to pick.'+(E.recent?' Tap 🕓 to change the number of days.':''))+'</p>';
@@ -6535,12 +6563,12 @@ function emoRow(id){ return EMO&&EMO.rows.filter(function(r){ return r.id===id; 
 function emoSendOne(r,cb){
   var text=String(r.emoji||'').trim();
   if(!text){ toast('Add an emoji first'); return cb&&cb(false); }
-  r.state='sending'; emoRender();
+  var E=EMO; r.state='sending'; emoRender();
   send('comment',{id:r.id,text:text,emoji:'1'},function(ok,msg){
-    r.state=ok?'sent':'fail';
+    var wait=!ok&&paused(msg); r.state=ok?'sent':wait?'ready':'fail'; if(E) E.limit=wait?msg:'';
     if(ok) document.querySelectorAll('.act[data-id="'+CSS.escape(r.id)+'"] .cc').forEach(function(cc){ cc.textContent=(+cc.textContent||0)+1; });
-    else toast('Not sent to '+(r.who||'them')+': '+(msg||'unknown error'));
-    emoRender(); if(cb) cb(ok);
+    else if(!wait) toast('Not sent to '+(r.who||'them')+': '+(msg||'unknown error'));
+    emoRender(); if(wait){ var b=document.querySelector('#esheet .msb'); if(b) b.scrollTop=0; } if(cb) cb(ok,wait);
   });
 }
 function emoSendAll(){
@@ -6550,7 +6578,7 @@ function emoSendAll(){
   (function next(){
     if(i>=list.length){ E.sending=false; emoRender(); toast(okc===list.length?'😀 Emoji comments sent to '+okc:okc+' of '+list.length+' sent'); if(EMO===E&&document.getElementById('esheet').hidden) EMO=null; return; }
     var r=list[i++]; if(r.state==='sent'||E.rows.indexOf(r)<0) return next();
-    emoSendOne(r,function(ok){ if(ok) okc++; setTimeout(next,350); });   // one at a time, a short gap between
+    emoSendOne(r,function(ok,wait){ if(ok) okc++; if(wait) i=list.length; setTimeout(next,wait?0:350); });   // one at a time, a short gap between
   })();
 }
 function emoAgain(r){
@@ -7360,7 +7388,7 @@ function likeMine(btn){
     if(!ok){
       c.liked=!on; c.likes=Math.max(0,(c.likes||0)+(on?-1:1));
       if(msg==='UNSUPPORTED'){ if(MINE) MINE.likeable=false; toast('Strava doesn’t offer liking comments here, so the hearts are read-only.'); }
-      else toast('Like not sent: '+(msg||'unknown error'));
+      else toast(paused(msg)?msg:'Like not sent: '+(msg||'unknown error'));
     }
     renderMine();
   });
