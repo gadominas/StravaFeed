@@ -1,7 +1,7 @@
 // 24. 😀 Emoji comments the app didn't send itself (before it kept dates, or from the Strava app): Strava's feed brings few
 //     comments or none, so the comments themselves are read quietly, five days back once a day; each date shows on the
 //     line, the 💬 count is put right, and they leave the queue. “I already sent one today” covers what can't be seen.
-//     🏃 Long runs: the distance of a run of 10 km or more stands out in every layout; the number is set in Settings.
+//     🏃 Long runs: the distance of a run of 10 km or more stands out in every layout, on one line; the number is set in Settings.
 'use strict';
 const { fakeAI } = require('../lib/fake-ai');
 
@@ -60,6 +60,31 @@ module.exports = { n: 24, title: 'Emoji dates from Strava, and long runs', run: 
     let l = await look(e); const want = (from) => (x) => x.run && Math.round(x.km * 10) / 10 >= from;
     check(l.some(want(10)) && l.some((x) => x.run && x.km && !want(10)(x)) && l.some((x) => !x.run && x.km >= 10), `there are long runs, short runs and long rides (${l.filter(want(10)).length} long)`);
     check(l.every((x) => x.stat === want(10)(x) && (x.tag === '🏃 10K+') === want(10)(x)), 'only runs of 10 km or more are highlighted, with a 10K+ tag');
+    await sleep(4000);   // the details (heart rate and more) are in
+    const size = pg(e).viewportSize(), bad = [];
+    for (const width of [440, 390, 320]) for (const ts of [1, 1.25]) {
+      await pg(e).setViewportSize({ width, height: 900 });
+      bad.push(...await pg(e).evaluate(([w, t]) => {
+        document.documentElement.style.setProperty('--ts', t);
+        const out = [], box = (x) => x.getBoundingClientRect(), lines = (x) => { const g = document.createRange(); g.selectNodeContents(x); return new Set([...g.getClientRects()].map((c) => Math.round(c.top))).size; };
+        document.querySelectorAll('.st.long').forEach((st) => { for (let x = st.parentNode; x && x !== document.body; x = x.parentNode) if (getComputedStyle(x).display === 'none') { x.style.display = x.classList.contains('stats') ? 'grid' : 'block'; x.dataset.shown = '1'; } });
+        document.querySelectorAll('.st.long').forEach((st) => {
+          const b = st.querySelector('b'), was = b.textContent;
+          for (const v of ['10.00 km', '42.20 km', '100.00 km']) {
+            b.textContent = v; const r = box(b), all = [...st.parentNode.children], row = all.filter((o) => o !== st && Math.abs(box(o).top - box(st).top) < 1);
+            if (!r.width) { out.push('not shown'); continue; }
+            if (lines(b) !== 1) out.push(v + ' on two lines');
+            if (row.some((o) => box(o).left > r.left && box(o).left < r.right + 1)) out.push(v + ' runs into the next number');
+            if (row.some((o) => lines(o.querySelector('b')) === 1 && Math.abs(box(o.querySelector('small')).top - box(st.querySelector('small')).top) > 1.5)) out.push(v + ' label out of line');
+          }
+          b.textContent = was;
+        });
+        return [...new Set(out)].map((o) => `${o} (${w} wide, text ${t})`);
+      }, [width, ts]));
+      if (process.env.SHOT && ts === 1 && width === 440) { await pg(e).evaluate(() => document.querySelector('.st.long').scrollIntoView({ block: 'center' })); await pg(e).screenshot({ path: `/tmp/badge-${density}.png` }); }
+    }
+    await pg(e).evaluate(() => { document.documentElement.style.setProperty('--ts', 1); document.querySelectorAll('[data-shown]').forEach((x) => { x.style.display = ''; delete x.dataset.shown; }); }); await pg(e).setViewportSize(size);
+    check(!bad.length, 'the highlighted distance stays on one line, beside the other numbers' + (bad.length ? ': ' + bad.slice(0, 4).join('; ') : ''));
     if (density !== 'comfortable') check(l.filter((x) => density === 'compact' || x.single).every((x) => x.chip === want(10)(x)), 'on the folded line too');
     if (density === 'tiny') {
       await tap(e, '.hdr [data-act="settings"]'); await until(() => has(e, '#cfgsheet'), 5000);

@@ -153,7 +153,7 @@ const AI_INVITE = {
 };
 
 // This build's version. When releasing, bump it and add a matching entry to releases.json (see docs/RELEASING.md).
-const VERSION = '1.53.2';
+const VERSION = '1.53.3';
 const APP_ID = 'stravafeed';   // unique per app, never changes
 
 // ───────── Blueprints ─────────
@@ -4935,7 +4935,7 @@ button.all{width:100%;margin:0 0 14px;padding:12px}
 .ah{display:flex;gap:10px;align-items:flex-start}.emo{font-size:calc(22px * var(--ts));line-height:1.1}
 .at b{font-family:var(--display);font-size:calc(16px * var(--ts))}.at small{display:block;color:var(--mut);font-size:calc(12px * var(--ts))}
 .main{font-size:calc(11px * var(--ts));color:var(--accent);font-weight:700;margin-left:6px}
-.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:12px 10px;margin-top:12px}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(calc(88px * var(--ts)),1fr));gap:12px 10px;margin-top:12px}
 .st b{display:block;font-size:calc(19px * var(--ts));font-weight:650;letter-spacing:-.01em;font-variant-numeric:tabular-nums;line-height:1.15}
 .st small{color:var(--mut);font-size:calc(12px * var(--ts))}
 .st.hr b{color:var(--hr)}
@@ -5074,7 +5074,7 @@ body.loading .loadst{display:block}
 .early.e5{background:linear-gradient(135deg,#1c2a6e,#8a3f8f)}
 .early.e6{background:linear-gradient(135deg,#f9a826,#f2541b)}
 .early.lr,.st.long b{background:linear-gradient(135deg,#0b6e55,#0f8a68);color:#fff}
-.st.long b{justify-self:start;width:fit-content;border-radius:999px;padding:1px 10px;margin-left:-2px}
+.st.long b{width:fit-content;white-space:nowrap;border-radius:999px;padding:1px 8px;margin:0 -6px 0 -2px;font-size:calc(15.5px * var(--ts));line-height:calc(19.85px * var(--ts))}   /* one line, as tall as the numbers beside it */
 .early.wx{background:var(--soft);color:var(--fg);font-weight:600}
 #lb{position:fixed;inset:0;z-index:50;background:#000;display:flex;flex-direction:column}
 #lb[hidden]{display:none}
