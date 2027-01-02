@@ -3,6 +3,35 @@
   "script": "Strava Daily Digest.js",
   "releases": [
     {
+      "version": "1.53.3",
+      "date": "2027-01-02",
+      "title": "A slimmer long-run badge",
+      "highlights": [
+        {
+          "icon": "🏃",
+          "title": "One line",
+          "text": "The green distance of a long run no longer breaks over two lines."
+        },
+        {
+          "icon": "📏",
+          "title": "Level with the rest",
+          "text": "It's as tall as the pace and time beside it, so the numbers line up."
+        },
+        {
+          "icon": "🔠",
+          "title": "At every text size",
+          "text": "Also with larger text, on small phones, and for 100 km and more."
+        }
+      ],
+      "changes": [
+        "The highlighted distance uses slightly smaller text and less padding",
+        "With larger text, the columns of numbers get wider too"
+      ],
+      "fixes": [
+        "On larger iPhones, “10.00 km” broke over two lines and pushed its label down"
+      ]
+    },
+    {
       "version": "1.53.2",
       "date": "2027-01-01",
       "title": "When Strava says too many",

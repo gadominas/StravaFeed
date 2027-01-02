@@ -2,6 +2,21 @@
 
 All notable changes to Strava Daily Digest. Generated from `releases.json`; edit that file, not this one.
 
+## 1.53.3 (2027-01-02): A slimmer long-run badge
+
+- 🏃 **One line**: The green distance of a long run no longer breaks over two lines.
+- 📏 **Level with the rest**: It's as tall as the pace and time beside it, so the numbers line up.
+- 🔠 **At every text size**: Also with larger text, on small phones, and for 100 km and more.
+
+**Changes**
+
+- The highlighted distance uses slightly smaller text and less padding
+- With larger text, the columns of numbers get wider too
+
+**Fixes**
+
+- On larger iPhones, “10.00 km” broke over two lines and pushed its label down
+
 ## 1.53.2 (2027-01-01): When Strava says too many
 
 - ⏸ **Stops when Strava does**: After too many comments or kudos in a short time, sending stops, and the app says when to try again.
